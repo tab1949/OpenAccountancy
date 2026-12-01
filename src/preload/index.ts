@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { BalanceSheetReport } from "../common/balanceSheet";
+import type { FlowStatementKind, FlowStatementReport } from "../common/flowStatements";
 import type {
   BackupBooksetPayload,
   BookkeepingPayload,
@@ -14,6 +16,7 @@ import type {
   LoginPayload,
   LedgerExportFormat,
   LedgerQuery,
+  PeriodKey,
   OpenBooksetByIdPayload,
   OpenAccountancyApi,
   RecoverAccountPayload,
@@ -21,6 +24,7 @@ import type {
   SaveBooksetSettingsPayload,
   UpdateUserPayload,
   UpdateFiscalPeriodPayload,
+  VoucherExportOptions,
   VoucherInput,
   VoucherSearchPayload
 } from "../common/contracts";
@@ -68,6 +72,18 @@ const api: OpenAccountancyApi = {
   listUnmappedDetails: (voucherIds?: number[]) => ipcRenderer.invoke("chart:unmapped", voucherIds),
   assignVoucherDetailAccount: (rootCode: string, detail: string, accountCode: string, voucherIds: number[]) => ipcRenderer.invoke("chart:assign-detail", rootCode, detail, accountCode, voucherIds),
   queryLedger: (query: LedgerQuery) => ipcRenderer.invoke("ledger:query", query),
+  getBalanceSheet: (period: PeriodKey) => ipcRenderer.invoke("balance-sheet:get", period),
+  createBalanceSheet: (period: PeriodKey) => ipcRenderer.invoke("balance-sheet:create", period),
+  saveBalanceSheet: (report: BalanceSheetReport, final: boolean) => ipcRenderer.sendSync("balance-sheet:save", report, final),
+  reopenBalanceSheet: (report: BalanceSheetReport) => ipcRenderer.invoke("balance-sheet:reopen", report),
+  getFlowStatement: (kind: FlowStatementKind, period: PeriodKey) => ipcRenderer.invoke("flow-statement:get", kind, period),
+  createFlowStatement: (kind: FlowStatementKind, period: PeriodKey) => ipcRenderer.invoke("flow-statement:create", kind, period),
+  saveFlowStatement: (report: FlowStatementReport, final: boolean) => ipcRenderer.sendSync("flow-statement:save", report, final),
+  reopenFlowStatement: (report: FlowStatementReport) => ipcRenderer.invoke("flow-statement:reopen", report),
+  exportFlowStatement: (kind: FlowStatementKind, period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") =>
+    ipcRenderer.invoke("flow-statement:export", kind, period, booksetId, format),
+  exportBalanceSheet: (period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") =>
+    ipcRenderer.invoke("balance-sheet:export", period, booksetId, format),
   getCarryForwardAccounts: (year: number, periodNo: number) => ipcRenderer.invoke("carry:accounts", year, periodNo),
   generateCarryForwardVouchers: (payload: GenerateCarryForwardPayload) => ipcRenderer.invoke("carry:generate", payload),
   exportLedger: (query: LedgerQuery, format: LedgerExportFormat) => ipcRenderer.invoke("ledger:export", query, format),
@@ -76,6 +92,7 @@ const api: OpenAccountancyApi = {
   pickVoucherAttachments: () => ipcRenderer.invoke("dialog:pick-voucher-attachments"),
   searchVouchers: (payload: VoucherSearchPayload) => ipcRenderer.invoke("voucher:search", payload),
   getVoucher: (voucherId: number) => ipcRenderer.invoke("voucher:get", voucherId),
+  exportVouchers: (voucherIds: number[], options: VoucherExportOptions) => ipcRenderer.invoke("voucher:export", voucherIds, options),
   saveVoucher: (payload: VoucherInput, confirmUnpost?: boolean) => ipcRenderer.invoke("voucher:save", payload, confirmUnpost),
   deleteVoucher: (voucherId: number, confirmUnpost?: boolean) => ipcRenderer.invoke("voucher:delete", voucherId, confirmUnpost),
   postVouchers: (payload: BookkeepingPayload) => ipcRenderer.invoke("voucher:post", payload),

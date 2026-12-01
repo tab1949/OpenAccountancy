@@ -138,6 +138,47 @@ a:hover {
 	align-items: center;
 }
 
+.balance-sheet-table {
+	min-width: 1050px;
+	table-layout: fixed;
+}
+
+.balance-sheet-table th:nth-child(2),
+.balance-sheet-table th:nth-child(6) {
+	width: 22%;
+}
+
+.balance-sheet-table th:nth-child(1),
+.balance-sheet-table th:nth-child(5) {
+	width: 5%;
+}
+
+.balance-sheet-table td {
+	white-space: normal;
+}
+
+.balance-sheet-table input {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	text-align: right;
+}
+
+.balance-sheet-table .balance-sheet-manual {
+	background: #fff3bb;
+}
+
+.flow-statement-table {
+	min-width: 720px;
+	table-layout: fixed;
+}
+
+.flow-statement-table th:first-child { width: 7%; }
+.flow-statement-table th:nth-child(2) { width: 53%; }
+.flow-statement-table td { white-space: normal; }
+.flow-statement-table input { box-sizing: border-box; width: 100%; min-width: 0; text-align: right; }
+.flow-statement-table .balance-sheet-manual { background: #fff3bb; }
+
 .ledger-row-period {
 	background: #fce8e8;
 }
@@ -857,6 +898,17 @@ a:hover {
 
 .voucher-keyword-field {
 	grid-column: span 2;
+}
+
+.voucher-query-actions,
+.voucher-export-options {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.voucher-export-options {
+	margin: 12px 0;
 }
 
 .voucher-results-panel {

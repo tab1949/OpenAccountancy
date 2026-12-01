@@ -10,6 +10,13 @@ import { assignVoucherDetailAccount, createAccountForVoucherDetail, createFlatAc
 import { queryLedger } from "./ledgers";
 import { generateCarryForwardVouchers, getCarryForwardAccounts } from "./carryForward";
 import { exportLedger } from "./ledgerExport";
+import { exportVouchers } from "./voucherExport";
+import { createBalanceSheet, getBalanceSheet, reopenBalanceSheet, saveBalanceSheet } from "./balanceSheetReports";
+import { exportBalanceSheet } from "./balanceSheetExport";
+import type { BalanceSheetReport } from "../common/balanceSheet";
+import type { FlowStatementKind, FlowStatementReport } from "../common/flowStatements";
+import { getFlowStatement, createFlowStatement, saveFlowStatement, reopenFlowStatement } from "./flowStatementReports";
+import { exportFlowStatement } from "./flowStatementExport";
 import {
   addFiscalYear,
   closeFiscalPeriod,
@@ -51,6 +58,7 @@ import type {
   LoginPayload,
   LedgerExportFormat,
   LedgerQuery,
+  PeriodKey,
   GenerateCarryForwardPayload,
   OpenBooksetByIdPayload,
   RecoverAccountPayload,
@@ -60,6 +68,7 @@ import type {
   TodoItem,
   UpdateUserPayload,
   UpdateFiscalPeriodPayload,
+  VoucherExportOptions,
   VoucherInput,
   VoucherSearchPayload
 } from "../common/contracts";
@@ -879,6 +888,121 @@ function registerIpcHandlers(): void {
     return result;
   });
 
+  ipcMain.handle("balance-sheet:get", (_event, period: PeriodKey) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset) throw new Error("请先打开账套。");
+    const id = openedBookset.id;
+    const result = withActiveBookset((db) => ({ report: getBalanceSheet(db, id, period) }));
+    if (!result) throw new Error("请先打开账套。");
+    return result.report;
+  });
+
+  ipcMain.handle("balance-sheet:create", (_event, period: PeriodKey) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset) throw new Error("请先打开账套。");
+    const result = withActiveBookset((db) => createBalanceSheet(db, openedBookset!.id, period));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+
+  ipcMain.on("balance-sheet:save", (event, report: BalanceSheetReport, final: boolean) => {
+    try {
+      const auth = ensureAuthenticated();
+      if (!auth.ok) throw new Error(auth.message);
+      if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，无法保存报表。");
+      if (typeof final !== "boolean") throw new Error("保存操作无效。");
+      const saved = withActiveBookset((db) => saveBalanceSheet(db, report, final));
+      if (!saved) throw new Error("请先打开账套。");
+      event.returnValue = { ok: true, message: final ? "报表已入库。" : "草稿已保存。", report: saved };
+    } catch (error) {
+      event.returnValue = { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle("balance-sheet:reopen", (_event, report: BalanceSheetReport) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，请重新加载报表。");
+    const result = withActiveBookset((db) => reopenBalanceSheet(db, report));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+
+  ipcMain.handle("flow-statement:get", (_event, kind: FlowStatementKind, period: PeriodKey) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset) throw new Error("请先打开账套。");
+    const id = openedBookset.id;
+    const result = withActiveBookset((db) => ({ report: getFlowStatement(db, id, kind, period) }));
+    if (!result) throw new Error("请先打开账套。");
+    return result.report;
+  });
+  ipcMain.handle("flow-statement:create", (_event, kind: FlowStatementKind, period: PeriodKey) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset) throw new Error("请先打开账套。");
+    const id = openedBookset.id;
+    const result = withActiveBookset((db) => createFlowStatement(db, id, kind, period));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+  ipcMain.on("flow-statement:save", (event, report: FlowStatementReport, final: boolean) => {
+    try {
+      const auth = ensureAuthenticated();
+      if (!auth.ok) throw new Error(auth.message);
+      if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，无法保存报表。");
+      if (typeof final !== "boolean") throw new Error("保存操作无效。");
+      const saved = withActiveBookset((db) => saveFlowStatement(db, report, final));
+      if (!saved) throw new Error("请先打开账套。");
+      event.returnValue = { ok: true, message: final ? "报表已入库。" : "草稿已保存。", report: saved };
+    } catch (error) { event.returnValue = { ok: false, message: error instanceof Error ? error.message : String(error) }; }
+  });
+  ipcMain.handle("flow-statement:reopen", (_event, report: FlowStatementReport) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，请重新加载报表。");
+    const result = withActiveBookset((db) => reopenFlowStatement(db, report));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+  ipcMain.handle("flow-statement:export", async (_event, kind: FlowStatementKind, period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) return auth;
+    if (!openedBookset || openedBookset.id !== booksetId) return { ok: false, message: "账套已切换，请重新加载报表。" };
+    try {
+      const data = withActiveBookset((db) => {
+        const report = getFlowStatement(db, booksetId, kind, period);
+        const settings = getBooksetSettings(db);
+        const selected = settings.periods.items.find((item) => item.year === period.year && item.periodNo === period.periodNo);
+        if (!report || !selected) throw new Error("报表或会计期间不存在。");
+        return { report, company: settings.identity.companyName, currency: settings.identity.baseCurrency, date: selected.endDate };
+      });
+      if (!data) throw new Error("请先打开账套。");
+      return await exportFlowStatement(data.report, data.company, data.currency, data.date, format, BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined);
+    } catch (error) { return { ok: false, message: `导出失败：${error instanceof Error ? error.message : String(error)}` }; }
+  });
+
+  ipcMain.handle("balance-sheet:export", async (_event, period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) return auth;
+    if (!openedBookset || openedBookset.id !== booksetId) return { ok: false, message: "账套已切换，请重新加载报表。" };
+    try {
+      const data = withActiveBookset((db) => {
+        const report = getBalanceSheet(db, booksetId, period);
+        const settings = getBooksetSettings(db);
+        const selected = settings.periods.items.find((item) => item.year === period.year && item.periodNo === period.periodNo);
+        if (!report || !selected) throw new Error("报表或会计期间不存在。");
+        return { report, company: settings.identity.companyName, currency: settings.identity.baseCurrency, date: selected.endDate };
+      });
+      if (!data) throw new Error("请先打开账套。");
+      return await exportBalanceSheet(data.report, data.company, data.currency, data.date, format, BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined);
+    } catch (error) {
+      return { ok: false, message: `导出失败：${error instanceof Error ? error.message : String(error)}` };
+    }
+  });
+
   ipcMain.handle("carry:accounts", (_event, year: number, periodNo: number) => {
     const auth = ensureAuthenticated();
     if (!auth.ok) throw new Error(auth.message);
@@ -917,6 +1041,30 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("voucher:get", (_event, voucherId: number) => {
     return withActiveBookset((db) => getVoucher(db, voucherId)) ?? null;
+  });
+
+  ipcMain.handle("voucher:export", async (_event, voucherIds: number[], options: VoucherExportOptions) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) return auth;
+    if (!Array.isArray(voucherIds) || voucherIds.length === 0 ||
+      voucherIds.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(voucherIds).size !== voucherIds.length) {
+      return { ok: false, message: "请选择有效的凭证。" };
+    }
+    if (!options || (options.format !== "pdf" && options.format !== "xlsx") ||
+      (options.format === "xlsx" && options.layout !== "list" && options.layout !== "voucher")) {
+      return { ok: false, message: "导出格式无效。" };
+    }
+    try {
+      const records = withActiveBookset((db) => voucherIds.map((id) => {
+        const record = getVoucher(db, id);
+        if (!record) throw new Error(`凭证 ${id} 不存在，请重新查询。`);
+        return record;
+      }));
+      if (!records) return { ok: false, message: "请先打开账套。" };
+      return await exportVouchers(records, options, BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined);
+    } catch (error) {
+      return { ok: false, message: `导出失败：${error instanceof Error ? error.message : String(error)}` };
+    }
   });
 
   ipcMain.handle("voucher:save", (_event, payload: VoucherInput, confirmUnpost = false) => {

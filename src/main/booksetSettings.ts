@@ -161,13 +161,18 @@ function readPeriodRows(db: Database.Database): FiscalPeriodSetting[] {
     ORDER BY fiscal_year, period_no
   `).all() as Array<{ fiscal_year: number; period_no: number; start_date: string; end_date: string; status: "open" | "closed" }>;
   const hasVoucher = db.prepare("SELECT 1 FROM voucher_records WHERE voucher_date >= ? AND voucher_date <= ? LIMIT 1");
+  const hasReports = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'balance_sheet_reports'").get()
+    ? db.prepare("SELECT 1 FROM balance_sheet_reports WHERE fiscal_year = ? AND period_no = ?") : null;
+  const hasFlowReports = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'flow_statement_reports'").get()
+    ? db.prepare("SELECT 1 FROM flow_statement_reports WHERE fiscal_year = ? AND period_no = ?") : null;
   return rows.map((row) => ({
     year: row.fiscal_year,
     periodNo: row.period_no,
     startDate: row.start_date,
     endDate: row.end_date,
     status: row.status,
-    used: hasVoucher.get(row.start_date, row.end_date) !== undefined
+    used: hasVoucher.get(row.start_date, row.end_date) !== undefined || Boolean(hasReports?.get(row.fiscal_year, row.period_no)) ||
+      Boolean(hasFlowReports?.get(row.fiscal_year, row.period_no))
   }));
 }
 
@@ -302,6 +307,14 @@ export function updateFiscalPeriod(db: Database.Database, payload: UpdateFiscalP
   if (row.start_date <= new Date().toISOString().slice(0, 10)) return { ok: false, message: "仅允许修改未来期间。" };
   if (db.prepare("SELECT 1 FROM voucher_records WHERE voucher_date BETWEEN ? AND ? LIMIT 1").get(row.start_date, row.end_date)) {
     return { ok: false, message: "该期间已有凭证，不能修改。" };
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'balance_sheet_reports'").get() &&
+      db.prepare("SELECT 1 FROM balance_sheet_reports WHERE fiscal_year = ? AND period_no = ?").get(payload.year, payload.periodNo)) {
+    return { ok: false, message: "该期间已有资产负债表，不能修改。" };
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'flow_statement_reports'").get() &&
+      db.prepare("SELECT 1 FROM flow_statement_reports WHERE fiscal_year = ? AND period_no = ?").get(payload.year, payload.periodNo)) {
+    return { ok: false, message: "该期间已有报表，不能修改。" };
   }
   const overlapping = db.prepare(`SELECT 1 FROM fiscal_periods
     WHERE fiscal_year = ? AND NOT (period_no = ?)

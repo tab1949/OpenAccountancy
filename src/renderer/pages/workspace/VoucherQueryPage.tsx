@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
-import type { VoucherRecord, VoucherSearchPayload } from "@common/contracts";
+import type { VoucherExportOptions, VoucherRecord, VoucherSearchPayload } from "@common/contracts";
 import { VoucherEditor } from "./VoucherEditor";
 
 type DatePreset = "custom" | "month" | "3days" | "7days" | "30days" | "90days" | "lastWeek" | "lastMonth";
@@ -54,6 +54,11 @@ export function VoucherQueryPage(): JSX.Element {
   const [sortAscending, setSortAscending] = useState(false);
   const [searching, setSearching] = useState(false);
   const [unposting, setUnposting] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<Set<number>>(() => new Set());
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<"xlsx" | "pdf">("xlsx");
+  const [exportLayout, setExportLayout] = useState<"list" | "voucher">("list");
+  const [exporting, setExporting] = useState(false);
 
   const search = async (): Promise<boolean> => {
     setSearching(true);
@@ -68,6 +73,7 @@ export function VoucherQueryPage(): JSX.Element {
         keyword: keyword.trim() || undefined
       };
       setRecords(await window.openAccountancy.searchVouchers(filters));
+      setCheckedIds(new Set());
       return true;
     } catch (error) {
       setMessage(`查询失败：${(error as Error).message}`);
@@ -88,6 +94,24 @@ export function VoucherQueryPage(): JSX.Element {
     if (sortKey === "amount") result = a.amount - b.amount;
     return sortAscending ? result : -result;
   }), [records, sortAscending, sortKey]);
+  const selectedIds = sortedRecords.filter((record) => checkedIds.has(record.voucherId)).map((record) => record.voucherId);
+  const allChecked = sortedRecords.length > 0 && selectedIds.length === sortedRecords.length;
+
+  const exportSelected = async (): Promise<void> => {
+    if (!selectedIds.length) return;
+    const options: VoucherExportOptions = exportFormat === "xlsx" ? { format: "xlsx", layout: exportLayout } : { format: "pdf" };
+    setExporting(true);
+    setMessage("");
+    try {
+      const result = await window.openAccountancy.exportVouchers(selectedIds, options);
+      setMessage(result.message);
+      if (result.ok) setExportOpen(false);
+    } catch (error) {
+      setMessage(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const updatePreset = (preset: DatePreset): void => {
     setDatePreset(preset);
@@ -205,7 +229,10 @@ export function VoucherQueryPage(): JSX.Element {
           <label>凭证号起<input type="number" min="1" value={voucherNoFrom} onChange={(event) => setVoucherNoFrom(event.target.value)} /></label>
           <label>凭证号止<input type="number" min="1" value={voucherNoTo} onChange={(event) => setVoucherNoTo(event.target.value)} /></label>
           <label className="voucher-keyword-field">摘要关键词<input type="search" value={keyword} onChange={(event) => setKeyword(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void search(); }} /></label>
-          <button type="button" className="btn btn-primary" disabled={searching} onClick={() => void search()}>{searching ? "查询中..." : "查询"}</button>
+          <div className="voucher-query-actions">
+            <button type="button" className="btn btn-primary" disabled={searching} onClick={() => void search()}>{searching ? "查询中..." : "查询"}</button>
+            {selectedIds.length > 0 ? <button type="button" className="btn" disabled={searching} onClick={() => { setMessage(""); setExportOpen(true); }}>导出...</button> : null}
+          </div>
         </div>
       </div>
 
@@ -217,6 +244,9 @@ export function VoucherQueryPage(): JSX.Element {
           <table className="voucher-result-table">
             <thead>
               <tr>
+                <th><label><input type="checkbox" aria-label="全选凭证" checked={allChecked}
+                  ref={(element) => { if (element) element.indeterminate = selectedIds.length > 0 && !allChecked; }}
+                  onChange={(event) => setCheckedIds(event.target.checked ? new Set(sortedRecords.map((record) => record.voucherId)) : new Set())} />全选</label></th>
                 <th><button type="button" onClick={() => chooseSort("voucherDate")}>日期{sortKey === "voucherDate" ? (sortAscending ? " ↑" : " ↓") : ""}</button></th>
                 <th><button type="button" onClick={() => chooseSort("voucherNo")}>凭证号{sortKey === "voucherNo" ? (sortAscending ? " ↑" : " ↓") : ""}</button></th>
                 <th><button type="button" onClick={() => chooseSort("amount")}>金额{sortKey === "amount" ? (sortAscending ? " ↑" : " ↓") : ""}</button></th>
@@ -227,6 +257,16 @@ export function VoucherQueryPage(): JSX.Element {
             <tbody>
               {sortedRecords.map((record) => (
                 <tr key={record.voucherId}>
+                  <td><input type="checkbox" aria-label={`选择 ${record.voucherDate} 第 ${record.voucherNo} 号凭证`} checked={checkedIds.has(record.voucherId)}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setCheckedIds((current) => {
+                        const next = new Set(current);
+                        if (checked) next.add(record.voucherId);
+                        else next.delete(record.voucherId);
+                        return next;
+                      });
+                    }} /></td>
                   <td>{record.voucherDate}</td>
                   <td>{record.voucherNo}</td>
                   <td>{amountText(record.amount)}</td>
@@ -238,6 +278,29 @@ export function VoucherQueryPage(): JSX.Element {
           </table>
         </div>
       </div>
+
+      {exportOpen ? (
+        <div className="modal-backdrop" role="presentation" onClick={() => { if (!exporting) setExportOpen(false); }}>
+          <div className="modal-card modal-card-narrow" role="dialog" aria-modal="true" aria-labelledby="voucher-export-title" onClick={(event) => event.stopPropagation()}>
+            <h2 id="voucher-export-title">导出选中的{selectedIds.length}张凭证...</h2>
+            <fieldset className="voucher-export-options" disabled={exporting}>
+              <legend>格式</legend>
+              <label><input type="radio" name="voucher-export-format" checked={exportFormat === "xlsx"} onChange={() => setExportFormat("xlsx")} /> XLSX</label>
+              <label><input type="radio" name="voucher-export-format" checked={exportFormat === "pdf"} onChange={() => setExportFormat("pdf")} /> PDF</label>
+            </fieldset>
+            {exportFormat === "xlsx" ? <fieldset className="voucher-export-options" disabled={exporting}>
+              <legend>样式</legend>
+              <label><input type="radio" name="voucher-export-layout" checked={exportLayout === "list"} onChange={() => setExportLayout("list")} /> 列表式</label>
+              <label><input type="radio" name="voucher-export-layout" checked={exportLayout === "voucher"} onChange={() => setExportLayout("voucher")} /> 凭证式</label>
+            </fieldset> : null}
+            {message ? <p role="status">{message}</p> : null}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-primary" disabled={exporting} onClick={() => void exportSelected()}>{exporting ? "导出中..." : "导出"}</button>
+              <button type="button" className="btn" disabled={exporting} onClick={() => setExportOpen(false)}>取消</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {selected ? (
         <div className="modal-backdrop" role="presentation" onClick={() => { if (!unposting) setSelected(null); }}>

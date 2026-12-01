@@ -291,6 +291,10 @@ export interface VoucherSearchPayload {
   status?: VoucherStatus;
 }
 
+export type VoucherExportOptions =
+  | { format: "xlsx"; layout: "list" | "voucher" }
+  | { format: "pdf" };
+
 export interface VoucherAccountOption {
   accountCode: string;
   accountName: string;
@@ -490,6 +494,18 @@ export interface OpenAccountancyApi {
   listUnmappedDetails: (voucherIds?: number[]) => Promise<UnmappedDetail[]>;
   assignVoucherDetailAccount: (rootCode: string, detail: string, accountCode: string, voucherIds: number[]) => Promise<OperationResult>;
   queryLedger: (query: LedgerQuery) => Promise<LedgerResult>;
+  getBalanceSheet: (period: PeriodKey) => Promise<import("./balanceSheet").BalanceSheetReport | null>;
+  createBalanceSheet: (period: PeriodKey) => Promise<import("./balanceSheet").BalanceSheetReport>;
+  saveBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport, final: boolean) =>
+    { ok: boolean; message: string; report?: import("./balanceSheet").BalanceSheetReport };
+  reopenBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport) => Promise<import("./balanceSheet").BalanceSheetReport>;
+  getFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodKey) => Promise<import("./flowStatements").FlowStatementReport | null>;
+  createFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodKey) => Promise<import("./flowStatements").FlowStatementReport>;
+  saveFlowStatement: (report: import("./flowStatements").FlowStatementReport, final: boolean) =>
+    { ok: boolean; message: string; report?: import("./flowStatements").FlowStatementReport };
+  reopenFlowStatement: (report: import("./flowStatements").FlowStatementReport) => Promise<import("./flowStatements").FlowStatementReport>;
+  exportFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") => Promise<OperationResult>;
+  exportBalanceSheet: (period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") => Promise<OperationResult>;
   getCarryForwardAccounts: (year: number, periodNo: number) => Promise<CarryForwardAccountsResult>;
   generateCarryForwardVouchers: (payload: GenerateCarryForwardPayload) => Promise<CarryForwardMutationResult>;
   exportLedger: (query: LedgerQuery, format: LedgerExportFormat) => Promise<OperationResult>;
@@ -498,6 +514,7 @@ export interface OpenAccountancyApi {
   pickVoucherAttachments: () => Promise<VoucherAttachmentInput[]>;
   searchVouchers: (payload: VoucherSearchPayload) => Promise<VoucherRecord[]>;
   getVoucher: (voucherId: number) => Promise<VoucherRecord | null>;
+  exportVouchers: (voucherIds: number[], options: VoucherExportOptions) => Promise<OperationResult>;
   saveVoucher: (payload: VoucherInput, confirmUnpost?: boolean) => Promise<VoucherMutationResult>;
   deleteVoucher: (voucherId: number, confirmUnpost?: boolean) => Promise<OperationResult>;
   postVouchers: (payload: BookkeepingPayload) => Promise<BookkeepingResult>;

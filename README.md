@@ -17,6 +17,8 @@ Bookkeeping, Report Forms, and Taxation Affairs.
 |Customized Carry-Over|自定义结转|  
 |Cost of Sales Carry-Over|销售成本结转|  
 |P&L Carry-Over During the Period|期间损益结转|
+
+查询凭证可多选并按当前列表顺序导出：XLSX 支持列表式和每张凭证一个工作表的凭证式，凭证式 XLSX 和 PDF 使用横向 A5 纸张，PDF 每页一张凭证。最后一条分录后还有空行时，导出内容在下一行摘要栏显示“（以下空白）”。
 #### 1.1.2 Financial Statements 财务账表  
 |Business|业务|
 |:-------|---:|
@@ -51,6 +53,10 @@ Bookkeeping, Report Forms, and Taxation Affairs.
 - Statement of Assets and Liabilities 资产负债表
 - Income Statement 利润表
 - Cash Flow Statement 现金流量表
+
+资产负债表支持企业会计准则及小企业会计准则。选择期间后可填列草稿、修改表格编号并入库；草稿及已入库报表均可导出 PDF 或 XLSX，入库后只读，确认“重新编制”后可出库编辑。草稿修改会立即保存；黄色项目需人工分析。仅使用已记账凭证，账套启用前余额按零处理；年初数取上年最后一期已入库报表，缺失时须手工填写，已生成报表的年初数不会随上年报表重新编制而自动更新。填列后请检查全部金额、合计及资产负债平衡。
+
+利润表及现金流量表同样支持两套准则、草稿、入库、重新编制和 PDF/XLSX 导出（包括草稿）。小企业表提供本年累计及本期金额；一般企业表的上期为上一会计期间。利润表仅从可明确识别的已记账损益发生额取数；涉及结转等难以区分的科目及现金流量分类须人工分析，黄色标记的项目请核实填写。
 ### 1.3 Taxation Affairs 税务
 纳税申报表  
 - 增值税申报表

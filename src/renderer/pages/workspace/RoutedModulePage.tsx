@@ -13,6 +13,8 @@ import { BooksetSettingsPage } from "./BooksetSettingsPage";
 import { ChartAccountsPage } from "./ChartAccountsPage";
 import { LedgerPage } from "./LedgerPage";
 import { CarryForwardPage } from "./CarryForwardPage";
+import { BalanceSheetPage } from "./BalanceSheetPage";
+import { FlowStatementPage } from "./FlowStatementPage";
 import type { LedgerKind } from "../../../common/contracts";
 import type { BooksetOperationType } from "@renderer/components/BooksetOperationModal";
 import type { ShellContextState } from "../types";
@@ -44,6 +46,10 @@ export function RoutedModulePage({
   if (location.pathname === "/app/voucher/fill") {
     return <VoucherFillPage />;
   }
+
+  if (location.pathname === "/app/reports/balance-sheet") return <BalanceSheetPage />;
+  if (location.pathname === "/app/reports/income") return <FlowStatementPage key="income" kind="income" />;
+  if (location.pathname === "/app/reports/cashflow") return <FlowStatementPage key="cashflow" kind="cashflow" />;
 
   if (location.pathname === "/app/ledger/accounts") {
     return <ChartAccountsPage />;

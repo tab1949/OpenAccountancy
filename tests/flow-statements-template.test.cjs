@@ -1,0 +1,68 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { flowStatementTemplates, recalculateFlowStatement, parseEarningsPerShare } = require("../dist/electron/common/flowStatements.js");
+
+function emptyInputs(template) {
+  return Object.fromEntries(template.items.filter((entry) => !entry.heading && !entry.formula).map((entry) => [entry.id, "0.00"]));
+}
+
+test("small enterprise statements preserve the prescribed item line numbers", () => {
+  const template = flowStatementTemplates.cashflow.SBE_2011;
+  assert.deepEqual(template.items.filter((entry) => !entry.heading).map((entry) => entry.line),
+    Array.from({ length: 22 }, (_, index) => index + 1));
+  assert.deepEqual(template.columns, ["本年累计金额", "本月金额"]);
+});
+
+test("income section rows have no line numbers and remaining items are numbered consecutively", () => {
+  for (const [standard, sectionIds, lastLine] of [
+    ["SBE_2011", ["revenue", "operatingProfit", "totalProfit", "netProfit"], 28],
+    ["ASBE_2006", ["revenue", "operatingProfit", "totalProfit", "netProfit", "otherComprehensive", "comprehensive"], 36]
+  ]) {
+    const items = flowStatementTemplates.income[standard].items;
+    for (const id of sectionIds) assert.equal(items.find((entry) => entry.id === id).line, undefined, `${standard}: ${id}`);
+    assert.equal(items.find((entry) => entry.id === "cost").line, 1);
+    assert.deepEqual(items.filter((entry) => entry.line !== undefined).map((entry) => entry.line),
+      Array.from({ length: lastLine }, (_, index) => index + 1));
+  }
+});
+
+test("small enterprise income totals do not double count disclosed components", () => {
+  const template = flowStatementTemplates.income.SBE_2011;
+  const values = emptyInputs(template);
+  Object.assign(values, { revenue: "100.00", cost: "30.00", taxes: "5.00", consumptionTax: "2.00",
+    selling: "10.00", advertising: "3.00", administration: "8.00", finance: "2.00", investment: "4.00",
+    nonOperatingIncome: "5.00", nonOperatingExpense: "3.00", incomeTax: "6.00" });
+  const result = recalculateFlowStatement(template, values);
+  assert.equal(result.operatingProfit, "49.00");
+  assert.equal(result.totalProfit, "51.00");
+  assert.equal(result.netProfit, "45.00");
+});
+
+test("cash flow subtotals preserve signs and propagate incomplete inputs", () => {
+  const template = flowStatementTemplates.cashflow.ASBE_2006;
+  const values = emptyInputs(template);
+  Object.assign(values, { salesCash: "100.00", purchasesCash: "40.00", borrowings: "10.00", exchange: "-2.00", openingCash: "5.00" });
+  let result = recalculateFlowStatement(template, values);
+  assert.equal(result.operatingNet, "60.00");
+  assert.equal(result.netChange, "68.00");
+  assert.equal(result.closingCash, "73.00");
+  values.taxCash = "";
+  result = recalculateFlowStatement(template, values);
+  assert.equal(result.operatingNet, "");
+  assert.equal(result.closingCash, "");
+});
+
+test("general enterprise comprehensive income includes signed impairment losses only once", () => {
+  const template = flowStatementTemplates.income.ASBE_2006;
+  const values = emptyInputs(template);
+  Object.assign(values, { revenue: "100.00", cost: "40.00", creditImpairment: "-5.00", incomeTax: "10.00", otherComprehensive: "2.00" });
+  const result = recalculateFlowStatement(template, values);
+  assert.equal(result.operatingProfit, "55.00");
+  assert.equal(result.netProfit, "45.00");
+  assert.equal(result.comprehensive, "47.00");
+});
+
+test("earnings per share accepts four decimal places without rounding", () => {
+  assert.equal(parseEarningsPerShare("-0.1234"), -0.1234);
+  assert.equal(parseEarningsPerShare("0.12345"), null);
+});

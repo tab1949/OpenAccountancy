@@ -30,11 +30,13 @@ import {
 } from "./booksetSettings";
 import {
   deleteVoucher,
+  deleteVouchers,
   ensureVoucherSchema,
   getVoucher,
   getVoucherDetailSuggestions,
   listVoucherAccounts,
   postVouchers,
+  reorderVouchers,
   unpostVouchers,
   saveVoucher,
   searchVouchers
@@ -68,8 +70,10 @@ import type {
   TodoItem,
   UpdateUserPayload,
   UpdateFiscalPeriodPayload,
+  VoucherBatchDeletePayload,
   VoucherExportOptions,
   VoucherInput,
+  VoucherReorderPayload,
   VoucherSearchPayload
 } from "../common/contracts";
 
@@ -1039,8 +1043,31 @@ function registerIpcHandlers(): void {
     return withActiveBookset((db) => searchVouchers(db, payload)) ?? [];
   });
 
+  ipcMain.handle("voucher:search-with-bookset", (_event, payload: VoucherSearchPayload) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset) throw new Error("请先打开账套。");
+    const booksetId = openedBookset.id;
+    const records = withActiveBookset((db) => searchVouchers(db, payload));
+    if (!records) throw new Error("请先打开账套。");
+    return { booksetId, records };
+  });
+
   ipcMain.handle("voucher:get", (_event, voucherId: number) => {
     return withActiveBookset((db) => getVoucher(db, voucherId)) ?? null;
+  });
+
+  ipcMain.handle("voucher:reorder", (_event, payload: VoucherReorderPayload) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) return auth;
+    if (!payload || !Number.isSafeInteger(payload.booksetId) || payload.booksetId <= 0) {
+      return { ok: false, message: "请选择有效的凭证。" };
+    }
+    if (!openedBookset || openedBookset.id !== payload.booksetId) {
+      return { ok: false, message: "账套已切换，请重新查询凭证。" };
+    }
+    return withActiveBookset((db) => reorderVouchers(db, payload.first, payload.second)) ??
+      { ok: false, message: "请先打开账套。" };
   });
 
   ipcMain.handle("voucher:export", async (_event, voucherIds: number[], options: VoucherExportOptions) => {
@@ -1075,6 +1102,20 @@ function registerIpcHandlers(): void {
   ipcMain.handle("voucher:delete", (_event, voucherId: number, confirmUnpost = false) => {
     const result = withActiveBookset((db) => deleteVoucher(db, voucherId, confirmUnpost));
     return result ?? { ok: false, message: "请先打开账套。" };
+  });
+
+  ipcMain.handle("voucher:delete-many", (_event, payload: VoucherBatchDeletePayload, confirmUnpost = false) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) return { ...auth, affectedCount: 0 };
+    if (!payload || !Array.isArray(payload.voucherIds) || !Number.isSafeInteger(payload.booksetId) ||
+      payload.booksetId <= 0 || typeof confirmUnpost !== "boolean") {
+      return { ok: false, message: "请选择有效的凭证。", affectedCount: 0 };
+    }
+    if (!openedBookset || openedBookset.id !== payload.booksetId) {
+      return { ok: false, message: "账套已切换，请重新查询凭证。", affectedCount: 0 };
+    }
+    return withActiveBookset((db) => deleteVouchers(db, payload.voucherIds, confirmUnpost)) ??
+      { ok: false, message: "请先打开账套。", affectedCount: 0 };
   });
 
   ipcMain.handle("voucher:post", (_event, payload: BookkeepingPayload) => {

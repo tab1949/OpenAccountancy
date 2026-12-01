@@ -35,7 +35,7 @@ test("preload IPC selects accounting date and displays book name and code", asyn
       loadFile() {}
       loadURL() {}
     },
-    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler), on: () => {} },
     ipcRenderer: { invoke: async (name, ...args) => handlers.get(name)({}, ...args) },
     contextBridge: { exposeInMainWorld: (_name, value) => { api = value; } },
     dialog: {}
@@ -48,6 +48,7 @@ test("preload IPC selects accounting date and displays book name and code", asyn
     require("../dist/electron/main/main.js");
     await new Promise((resolve) => setImmediate(resolve));
     require("../dist/electron/preload/index.js");
+    assert.equal((await api.deleteVouchers({ voucherIds: [1], booksetId: 1 })).ok, false);
     const initialized = await api.initSystem({
       dbStoragePath: directory,
       adminUserName: "admin",
@@ -115,6 +116,32 @@ test("preload IPC selects accounting date and displays book name and code", asyn
       { parentCode: "100103", code: "10010301", name: "下级", category: "资产", direction: "借" }, [hierarchyVoucher.voucherId]);
     assert.equal(hierarchyAccount.ok, true, hierarchyAccount.message);
     assert.equal((await api.postVouchers({ voucherIds: [hierarchyVoucher.voucherId] })).affectedCount, 1);
+    const deleteOne = await api.saveVoucher({ voucherDate: "2026-11-09", lines: laterLines, attachments: [] });
+    const deleteTwo = await api.saveVoucher({ voucherDate: "2026-11-10", lines: laterLines, attachments: [] });
+    const remaining = await api.saveVoucher({ voucherDate: "2026-11-11", lines: laterLines, attachments: [] });
+    assert.equal(deleteOne.ok, true);
+    assert.equal(deleteTwo.ok, true);
+    assert.equal(remaining.ok, true);
+    const originalNo = (await api.getVoucher(remaining.voucherId)).voucherNo;
+    const scoped = await api.searchVouchersWithBookset({ dateFrom: "2026-11-09", dateTo: "2026-11-10" });
+    assert.ok(scoped.records.some((voucher) => voucher.voucherId === deleteOne.voucherId));
+    const orderEntry = (record) => ({ voucherId: record.voucherId, voucherDate: record.voucherDate, voucherNo: record.voucherNo });
+    const firstOrder = orderEntry(await api.getVoucher(deleteOne.voucherId));
+    const secondOrder = orderEntry(await api.getVoucher(deleteTwo.voucherId));
+    const swap = { booksetId: scoped.booksetId, first: firstOrder, second: secondOrder };
+    assert.match((await api.reorderVouchers({ ...swap, booksetId: scoped.booksetId + 1 })).message, /账套已切换/);
+    assert.equal((await api.reorderVouchers(swap)).ok, true);
+    assert.deepEqual(orderEntry(await api.getVoucher(deleteOne.voucherId)), { ...secondOrder, voucherId: deleteOne.voucherId });
+    assert.deepEqual(orderEntry(await api.getVoucher(deleteTwo.voucherId)), { ...firstOrder, voucherId: deleteTwo.voucherId });
+    assert.match((await api.reorderVouchers(swap)).message, /重新查询/);
+    assert.match((await api.deleteVouchers({ voucherIds: [deleteOne.voucherId], booksetId: scoped.booksetId + 1 })).message, /账套已切换/);
+    assert.equal((await api.deleteVouchers({ voucherIds: [deleteOne.voucherId, 99999], booksetId: scoped.booksetId })).affectedCount, 0);
+    assert.ok(await api.getVoucher(deleteOne.voucherId));
+    assert.equal((await api.deleteVouchers({ voucherIds: [deleteOne.voucherId, deleteTwo.voucherId], booksetId: scoped.booksetId })).affectedCount, 2);
+    assert.equal(await api.getVoucher(deleteOne.voucherId), null);
+    assert.equal(await api.getVoucher(deleteTwo.voucherId), null);
+    assert.equal((await api.getVoucher(remaining.voucherId)).voucherNo, originalNo - 2);
+    assert.equal((await api.deleteVoucher(remaining.voucherId)).ok, true);
     const closed = await api.closeFiscalPeriod(2026, 11);
     assert.equal(closed.ok, true, closed.message);
     assert.equal((await api.unpostVouchers({ voucherIds: [saved.voucherId] })).ok, false);

@@ -291,6 +291,23 @@ export interface VoucherSearchPayload {
   status?: VoucherStatus;
 }
 
+export interface VoucherSearchResult {
+  booksetId: number;
+  records: VoucherRecord[];
+}
+
+export interface VoucherOrderEntry {
+  voucherId: number;
+  voucherDate: string;
+  voucherNo: number;
+}
+
+export interface VoucherReorderPayload {
+  booksetId: number;
+  first: VoucherOrderEntry;
+  second: VoucherOrderEntry;
+}
+
 export type VoucherExportOptions =
   | { format: "xlsx"; layout: "list" | "voucher" }
   | { format: "pdf" };
@@ -306,6 +323,10 @@ export interface VoucherAccountOption {
 
 export interface BookkeepingPayload {
   voucherIds: number[];
+}
+
+export interface VoucherBatchDeletePayload extends BookkeepingPayload {
+  booksetId: number;
 }
 
 export type CarryForwardKind = "custom" | "cogs" | "profit-loss";
@@ -513,10 +534,13 @@ export interface OpenAccountancyApi {
   getVoucherDetailSuggestions: (accountCode: string) => Promise<string[]>;
   pickVoucherAttachments: () => Promise<VoucherAttachmentInput[]>;
   searchVouchers: (payload: VoucherSearchPayload) => Promise<VoucherRecord[]>;
+  searchVouchersWithBookset: (payload: VoucherSearchPayload) => Promise<VoucherSearchResult>;
+  reorderVouchers: (payload: VoucherReorderPayload) => Promise<OperationResult>;
   getVoucher: (voucherId: number) => Promise<VoucherRecord | null>;
   exportVouchers: (voucherIds: number[], options: VoucherExportOptions) => Promise<OperationResult>;
   saveVoucher: (payload: VoucherInput, confirmUnpost?: boolean) => Promise<VoucherMutationResult>;
   deleteVoucher: (voucherId: number, confirmUnpost?: boolean) => Promise<OperationResult>;
+  deleteVouchers: (payload: VoucherBatchDeletePayload, confirmUnpost?: boolean) => Promise<BookkeepingResult>;
   postVouchers: (payload: BookkeepingPayload) => Promise<BookkeepingResult>;
   unpostVouchers: (payload: BookkeepingPayload) => Promise<BookkeepingResult>;
 }

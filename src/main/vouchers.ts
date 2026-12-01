@@ -7,6 +7,7 @@ import type {
   VoucherAttachmentInput,
   VoucherInput,
   VoucherMutationResult,
+  VoucherOrderEntry,
   VoucherRecord,
   VoucherSearchPayload
 } from "../common/contracts";
@@ -359,6 +360,45 @@ export function getVoucher(db: Database.Database, voucherId: number): VoucherRec
   return row ? toRecord(db, row) : null;
 }
 
+export function reorderVouchers(db: Database.Database, first: VoucherOrderEntry, second: VoucherOrderEntry): OperationResult {
+  const valid = (entry: VoucherOrderEntry): boolean => Boolean(entry && Number.isSafeInteger(entry.voucherId) && entry.voucherId > 0 &&
+    Number.isSafeInteger(entry.voucherNo) && entry.voucherNo > 0 && typeof entry.voucherDate === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(entry.voucherDate));
+  if (!valid(first) || !valid(second) || first.voucherId === second.voucherId) {
+    return { ok: false, message: "请选择两张有效的凭证。" };
+  }
+  if (first.voucherDate.slice(0, 7) !== second.voucherDate.slice(0, 7)) {
+    return { ok: false, message: "不能调整不同月份的凭证顺序。" };
+  }
+  ensureVoucherSchema(db);
+  const transaction = db.transaction(() => {
+    const get = db.prepare("SELECT voucher_date, voucher_no, status FROM voucher_records WHERE voucher_id = ?");
+    for (const entry of [first, second]) {
+      const row = get.get(entry.voucherId) as { voucher_date: string; voucher_no: number; status: "draft" | "posted" } | undefined;
+      if (!row || row.voucher_date !== entry.voucherDate || row.voucher_no !== entry.voucherNo) {
+        throw new Error("凭证已发生变化，请重新查询后再调整。");
+      }
+      if (row.status !== "draft") throw new Error("已记账凭证不能调整顺序。");
+      if (isPeriodClosed(db, row.voucher_date)) throw new Error("已结账期间的凭证不能调整顺序。");
+    }
+    const minimum = db.prepare("SELECT MIN(voucher_no) AS value FROM voucher_records WHERE voucher_date = ?")
+      .get(first.voucherDate) as { value: number };
+    const temporary = Math.min(0, minimum.value) - 1;
+    if (!Number.isSafeInteger(temporary)) throw new Error("凭证号无效，无法调整顺序。");
+    const now = new Date().toISOString();
+    db.prepare("UPDATE voucher_records SET voucher_no = ? WHERE voucher_id = ?").run(temporary, first.voucherId);
+    const update = db.prepare("UPDATE voucher_records SET voucher_date = ?, voucher_no = ?, updated_at = ? WHERE voucher_id = ?");
+    update.run(first.voucherDate, first.voucherNo, now, second.voucherId);
+    update.run(second.voucherDate, second.voucherNo, now, first.voucherId);
+  });
+  try {
+    transaction();
+    return { ok: true, message: "凭证顺序已调整。" };
+  } catch (error) {
+    return { ok: false, message: `调整凭证顺序失败：${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
 export function saveVoucher(db: Database.Database, input: VoucherInput, confirmUnpost: boolean): VoucherMutationResult {
   ensureVoucherSchema(db);
   const validation = validateVoucher(db, input);
@@ -442,32 +482,87 @@ export function saveVoucherBatch(db: Database.Database, inputs: VoucherInput[]):
   }
 }
 
-export function deleteVoucher(db: Database.Database, voucherId: number, confirmUnpost: boolean): OperationResult {
-  ensureVoucherSchema(db);
+function deleteVoucherRow(db: Database.Database, voucherId: number, confirmUnpost: boolean): string {
   const row = db.prepare("SELECT voucher_id, voucher_date, voucher_no, status, amount, payload_json FROM voucher_records WHERE voucher_id = ?")
     .get(voucherId) as VoucherRow | undefined;
   if (!row) {
-    return { ok: false, message: "凭证不存在或已被删除。" };
+    throw new Error("凭证不存在或已被删除。");
   }
   if (isPeriodClosed(db, row.voucher_date)) {
-    return { ok: false, message: "该账期已结账，无法删除" };
+    throw new Error("该账期已结账，无法删除");
   }
   if (row.status === "posted" && isPastPeriod(db, row.voucher_date) && !confirmUnpost) {
-    return { ok: false, message: "需要确认反记账警告后才能删除该往期凭证。" };
+    throw new Error("需要确认反记账警告后才能删除该往期凭证。");
   }
+  if (row.status === "posted") {
+    db.prepare("INSERT INTO voucher_posting_log (voucher_id, action_type, action_time) VALUES (?, 'unpost', ?)")
+      .run(voucherId, new Date().toISOString());
+  }
+  db.prepare("DELETE FROM voucher_records WHERE voucher_id = ?").run(voucherId);
+  return row.voucher_date.slice(0, 7);
+}
 
-  const transaction = db.transaction(() => {
-    if (row.status === "posted") {
-      db.prepare("INSERT INTO voucher_posting_log (voucher_id, action_type, action_time) VALUES (?, 'unpost', ?)")
-        .run(voucherId, new Date().toISOString());
+function renumberVoucherMonth(db: Database.Database, month: string): void {
+  const rows = db.prepare(`SELECT voucher_id, voucher_date, voucher_no FROM voucher_records
+    WHERE substr(voucher_date, 1, 7) = ? ORDER BY voucher_no, voucher_date, voucher_id`)
+    .all(month) as Array<{ voucher_id: number; voucher_date: string; voucher_no: number }>;
+  const changes = rows.map((row, index) => ({ ...row, newNo: index + 1 }))
+    .filter((row) => row.voucher_no !== row.newNo);
+  for (const row of changes) {
+    if (isPeriodClosed(db, row.voucher_date)) {
+      throw new Error(`凭证 ${row.voucher_date} 第 ${row.voucher_no} 号所属账期已结账，无法调整凭证号。`);
     }
-    db.prepare("DELETE FROM voucher_records WHERE voucher_id = ?").run(voucherId);
+  }
+  if (!changes.length) return;
+  const minNo = rows.reduce((min, row) => Math.min(min, row.voucher_no), 0);
+  if (rows.some((row) => !Number.isSafeInteger(row.voucher_no)) || minNo - changes.length < Number.MIN_SAFE_INTEGER) {
+    throw new Error(`${month} 的凭证号无效，无法重新编号。`);
+  }
+  // Temporary numbers avoid unique (date, number) collisions during reassignment.
+  const update = db.prepare("UPDATE voucher_records SET voucher_no = ? WHERE voucher_id = ?");
+  changes.forEach((row, index) => update.run(minNo - index - 1, row.voucher_id));
+  const finish = db.prepare("UPDATE voucher_records SET voucher_no = ?, updated_at = ? WHERE voucher_id = ?");
+  const now = new Date().toISOString();
+  for (const row of changes) finish.run(row.newNo, now, row.voucher_id);
+}
+
+export function deleteVoucher(db: Database.Database, voucherId: number, confirmUnpost: boolean): OperationResult {
+  ensureVoucherSchema(db);
+  const transaction = db.transaction(() => {
+    const month = deleteVoucherRow(db, voucherId, confirmUnpost);
+    renumberVoucherMonth(db, month);
   });
   try {
     transaction();
     return { ok: true, message: "凭证已删除。" };
   } catch (error) {
     return { ok: false, message: (error as Error).message || "删除凭证失败。" };
+  }
+}
+
+export function deleteVouchers(db: Database.Database, voucherIds: number[], confirmUnpost: boolean): BookkeepingResult {
+  if (!Array.isArray(voucherIds) || voucherIds.length === 0 ||
+    voucherIds.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+    return { ok: false, message: "请选择有效的凭证。", affectedCount: 0 };
+  }
+  ensureVoucherSchema(db);
+  const uniqueIds = [...new Set(voucherIds)];
+  const transaction = db.transaction(() => {
+    const months = new Set<string>();
+    for (const id of uniqueIds) {
+      try {
+        months.add(deleteVoucherRow(db, id, confirmUnpost === true));
+      } catch (error) {
+        throw new Error(`凭证 ID ${id}：${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    for (const month of months) renumberVoucherMonth(db, month);
+  });
+  try {
+    transaction();
+    return { ok: true, message: `已删除 ${uniqueIds.length} 张凭证。`, affectedCount: uniqueIds.length };
+  } catch (error) {
+    return { ok: false, message: `删除失败，未删除任何凭证：${error instanceof Error ? error.message : String(error)}`, affectedCount: 0 };
   }
 }
 

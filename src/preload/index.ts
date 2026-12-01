@@ -24,8 +24,10 @@ import type {
   SaveBooksetSettingsPayload,
   UpdateUserPayload,
   UpdateFiscalPeriodPayload,
+  VoucherBatchDeletePayload,
   VoucherExportOptions,
   VoucherInput,
+  VoucherReorderPayload,
   VoucherSearchPayload
 } from "../common/contracts";
 
@@ -91,10 +93,13 @@ const api: OpenAccountancyApi = {
   getVoucherDetailSuggestions: (accountCode: string) => ipcRenderer.invoke("voucher:detail-suggestions", accountCode),
   pickVoucherAttachments: () => ipcRenderer.invoke("dialog:pick-voucher-attachments"),
   searchVouchers: (payload: VoucherSearchPayload) => ipcRenderer.invoke("voucher:search", payload),
+  searchVouchersWithBookset: (payload: VoucherSearchPayload) => ipcRenderer.invoke("voucher:search-with-bookset", payload),
+  reorderVouchers: (payload: VoucherReorderPayload) => ipcRenderer.invoke("voucher:reorder", payload),
   getVoucher: (voucherId: number) => ipcRenderer.invoke("voucher:get", voucherId),
   exportVouchers: (voucherIds: number[], options: VoucherExportOptions) => ipcRenderer.invoke("voucher:export", voucherIds, options),
   saveVoucher: (payload: VoucherInput, confirmUnpost?: boolean) => ipcRenderer.invoke("voucher:save", payload, confirmUnpost),
   deleteVoucher: (voucherId: number, confirmUnpost?: boolean) => ipcRenderer.invoke("voucher:delete", voucherId, confirmUnpost),
+  deleteVouchers: (payload: VoucherBatchDeletePayload, confirmUnpost?: boolean) => ipcRenderer.invoke("voucher:delete-many", payload, confirmUnpost),
   postVouchers: (payload: BookkeepingPayload) => ipcRenderer.invoke("voucher:post", payload),
   unpostVouchers: (payload: BookkeepingPayload) => ipcRenderer.invoke("voucher:unpost", payload)
 };

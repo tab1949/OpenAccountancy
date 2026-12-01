@@ -907,8 +907,51 @@ a:hover {
 	gap: 10px;
 }
 
+.voucher-date-filter {
+	grid-column: span 3;
+}
+
+.voucher-number-filter,
 .voucher-keyword-field {
 	grid-column: span 2;
+}
+
+.voucher-filter-group {
+	min-width: 0;
+	margin: 0;
+	padding: 8px;
+	border: 1px solid #d5dde4;
+	border-radius: 6px;
+}
+
+.voucher-filter-grid .voucher-filter-group legend label {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	cursor: pointer;
+}
+
+.voucher-filter-grid .voucher-filter-group legend input {
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+}
+
+.voucher-filter-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+	gap: 10px;
+}
+
+.voucher-filter-fields input,
+.voucher-filter-fields select {
+	width: 100%;
+	min-width: 0;
+}
+
+.voucher-filter-fields :disabled {
+	background: #f0f3f5;
+	color: #7b8995;
 }
 
 .voucher-query-actions,
@@ -916,6 +959,34 @@ a:hover {
 	display: flex;
 	align-items: center;
 	gap: 10px;
+}
+
+.voucher-query-actions {
+	grid-column: 1 / -1;
+	flex-wrap: wrap;
+}
+
+.voucher-order-cell {
+	white-space: nowrap;
+}
+
+.voucher-order-controls {
+	display: inline-flex;
+	margin-left: 6px;
+	gap: 4px;
+}
+
+.voucher-order-controls button {
+	border: 0;
+	background: transparent;
+	color: #145b75;
+	cursor: pointer;
+	padding: 2px 4px;
+}
+
+.voucher-order-controls button:disabled {
+	color: #9aa8b2;
+	cursor: not-allowed;
 }
 
 .voucher-export-options {
@@ -1201,6 +1272,8 @@ a:hover {
 		grid-template-columns: repeat(2, minmax(120px, 1fr));
 	}
 
+	.voucher-date-filter,
+	.voucher-number-filter,
 	.voucher-keyword-field {
 		grid-column: span 2;
 	}
@@ -1211,6 +1284,8 @@ a:hover {
 		grid-template-columns: 1fr;
 	}
 
+	.voucher-date-filter,
+	.voucher-number-filter,
 	.voucher-keyword-field {
 		grid-column: span 1;
 	}

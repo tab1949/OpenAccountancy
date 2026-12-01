@@ -116,7 +116,7 @@ function ToolbarDropdown({
   );
 }
 
-function ShellLayout({
+export function ShellLayout({
   shellState,
   recentBooksets,
   refreshShellData,
@@ -132,6 +132,7 @@ function ShellLayout({
 
   const todoCount = shellState.todoItems.length;
   const [selectedPrimaryKey, setSelectedPrimaryKey] = useState<string>(navSections[0]?.key ?? "");
+  const [showSecondaryMenu, setShowSecondaryMenu] = useState(location.pathname !== "/app/home");
 
   const activeItemLabel = useMemo(() => {
     if (location.pathname === "/app/home") {
@@ -167,6 +168,7 @@ function ShellLayout({
 
   useEffect(() => {
     setOpenMenu(null);
+    setShowSecondaryMenu(location.pathname !== "/app/home");
   }, [location.pathname]);
 
   useEffect(() => {
@@ -197,6 +199,15 @@ function ShellLayout({
   }, []);
 
   const selectedSection = navSections.find((section) => section.key === selectedPrimaryKey) ?? navSections[0];
+
+  const selectPrimarySection = (key: string): void => {
+    if (!shellState.hasOpenedBookset) {
+      return;
+    }
+
+    setShowSecondaryMenu((open) => key === selectedPrimaryKey ? !open : true);
+    setSelectedPrimaryKey(key);
+  };
 
   const booksetMenuItems: ToolbarMenuItem[] = [
     { key: "new", label: t("shell.newBookset"), onClick: () => onOpenBooksetOperation("create") },
@@ -291,29 +302,25 @@ function ShellLayout({
         </div>
       </header>
 
-      <div className="workspace">
-        <aside className={`sidebar ${shellState.hasOpenedBookset ? "" : "sidebar-disabled"}`}>
+      <div className={`workspace ${showSecondaryMenu ? "" : "workspace-secondary-hidden"}`}>
+        <aside className={`sidebar ${shellState.hasOpenedBookset ? "" : "sidebar-disabled"} ${showSecondaryMenu ? "" : "sidebar-secondary-hidden"}`}>
           <div className="sidebar-primary" role="tablist" aria-label="一级菜单">
             {navSections.map((section) => (
               <div
                 key={section.key}
-                className={`primary-nav-item ${selectedPrimaryKey === section.key ? "primary-nav-item-active" : ""} ${!shellState.hasOpenedBookset ? "primary-nav-item-disabled" : ""}`}
+                className={`primary-nav-item ${(showSecondaryMenu || location.pathname !== "/app/home") && selectedPrimaryKey === section.key ? "primary-nav-item-active" : ""} ${!shellState.hasOpenedBookset ? "primary-nav-item-disabled" : ""}`}
                 role="tab"
-                aria-selected={selectedPrimaryKey === section.key}
+                aria-selected={(showSecondaryMenu || location.pathname !== "/app/home") && selectedPrimaryKey === section.key}
+                aria-expanded={showSecondaryMenu && selectedPrimaryKey === section.key}
                 tabIndex={shellState.hasOpenedBookset ? 0 : -1}
-                onClick={() => {
-                  if (!shellState.hasOpenedBookset) {
-                    return;
-                  }
-                  setSelectedPrimaryKey(section.key);
-                }}
+                onClick={() => selectPrimarySection(section.key)}
                 onKeyDown={(event) => {
                   if (!shellState.hasOpenedBookset) {
                     return;
                   }
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    setSelectedPrimaryKey(section.key);
+                    selectPrimarySection(section.key);
                   }
                 }}
               >
@@ -321,7 +328,7 @@ function ShellLayout({
               </div>
             ))}
           </div>
-          <div className="sidebar-secondary">
+          {showSecondaryMenu ? <div className="sidebar-secondary">
             {selectedSection?.groups.map((group) => (
               <section key={group.key} className="nav-section">
                 <h3>{t(group.labelKey)}</h3>
@@ -350,7 +357,7 @@ function ShellLayout({
                 </ul>
               </section>
             ))}
-          </div>
+          </div> : null}
         </aside>
 
         <main className="content">

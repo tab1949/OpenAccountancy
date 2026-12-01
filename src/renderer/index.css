@@ -372,6 +372,10 @@ a:hover {
 	grid-template-columns: 278px minmax(0, 1fr);
 }
 
+.workspace-secondary-hidden {
+	grid-template-columns: 67.2px minmax(0, 1fr);
+}
+
 .sidebar {
 	overflow: auto;
 	background: #dde3e8;
@@ -380,6 +384,12 @@ a:hover {
 	display: grid;
 	grid-template-columns: 67.2px minmax(0, 1fr);
 	gap: 10px;
+}
+
+.sidebar-secondary-hidden {
+	grid-template-columns: minmax(0, 1fr);
+	padding-right: 0;
+	gap: 0;
 }
 
 .sidebar-disabled {
@@ -1568,6 +1578,10 @@ a:hover {
 		max-height: 320px;
 		grid-template-columns: 57.6px calc((100% - 82px) * 0.6);
 		padding-right: 0;
+	}
+
+	.sidebar-secondary-hidden {
+		grid-template-columns: 57.6px;
 	}
 
 	.topbar {

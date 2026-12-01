@@ -11,6 +11,7 @@
 body {
 	margin: 0;
 	background: linear-gradient(180deg, #f7f9fa 0%, #eceff1 100%);
+	user-select: none;
 }
 
 a {

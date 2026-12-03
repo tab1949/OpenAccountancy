@@ -151,7 +151,7 @@ export function BookkeepingPage(): ReactElement {
                   <td>{voucher.lines.find((line) => line.summary)?.summary ?? ""}</td>
                   <td>{money(voucher.amount)}</td>
                   <td>{money(voucher.amount)}</td>
-                  <td>{voucher.attachments.length}</td>
+                  <td>{voucher.attachmentCount}</td>
                 </tr>
               ))}
               {vouchers.length === 0 && !loading ? <tr><td colSpan={7} className="voucher-empty-state">暂无待记账凭证</td></tr> : null}
@@ -184,7 +184,7 @@ export function BookkeepingPage(): ReactElement {
                   onChange={() => setSelectedPostedIds((current) => current.includes(voucher.voucherId) ? current.filter((id) => id !== voucher.voucherId) : [...current, voucher.voucherId])} /></td>
                 <td>{voucher.voucherDate}</td><td>{voucher.voucherNo}</td>
                 <td>{voucher.lines.find((line) => line.summary)?.summary ?? ""}</td>
-                <td>{money(voucher.amount)}</td><td>{money(voucher.amount)}</td><td>{voucher.attachments.length}</td>
+                <td>{money(voucher.amount)}</td><td>{money(voucher.amount)}</td><td>{voucher.attachmentCount}</td>
                 <td>{voucher.periodClosed ? "已结账" : "未结账"}</td>
               </tr>)}
               {postedVouchers.length === 0 ? <tr><td colSpan={8} className="voucher-empty-state">{loading ? "正在读取..." : "暂无已记账凭证"}</td></tr> : null}

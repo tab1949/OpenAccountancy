@@ -6,6 +6,80 @@ const { ensureBooksetSettingsSchema } = require("../dist/electron/main/booksetSe
 const { loadStandardSubjects } = require("../dist/electron/main/accountingSubjects.js");
 const { queryLedger } = require("../dist/electron/main/ledgers.js");
 
+test("negative and zero-total vouchers save, post and retain signed ledger movements", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec("CREATE TABLE bookset_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    db.prepare(`INSERT INTO bookset_meta VALUES ('accounting_standard_code','ASBE_2006'),
+      ('enable_fiscal_year','2026'), ('enable_fiscal_period_no','1')`).run();
+    ensureBooksetSettingsSchema(db);
+    ensureVoucherSchema(db, loadStandardSubjects("ASBE_2006"));
+    db.prepare("INSERT INTO fiscal_periods (fiscal_year,period_no,start_date,end_date,status) VALUES (2026,1,'2026-01-01','2026-01-31','open')").run();
+    const makeLines = (values) => Array.from({ length: 11 }, (_, i) => ({
+      lineNo: i + 1, summary: values[i] ? "冲销" : "", accountCode: values[i] ? (i % 2 ? "1002" : "1001") : "",
+      accountName: values[i] ? (i % 2 ? "银行存款" : "库存现金") : "", detail: "",
+      debit: values[i]?.[0] ?? 0, credit: values[i]?.[1] ?? 0
+    }));
+    const input = (values) => ({ voucherDate: "2026-01-05", lines: makeLines(values), attachments: [] });
+    const negative = saveVoucher(db, input([[-10.125, 0], [0, -10.125]]), false);
+    assert.equal(negative.ok, true, negative.message);
+    assert.equal(getVoucher(db, negative.voucherId).amount, -10.13);
+    assert.equal(getVoucher(db, negative.voucherId).lines[0].debit, -10.125);
+    const zero = saveVoucher(db, input([[10, 0], [0, 5], [-10, 0], [0, -5]]), false);
+    assert.equal(zero.ok, true, zero.message);
+    assert.equal(getVoucher(db, zero.voucherId).amount, 0);
+    assert.match(saveVoucher(db, input([[-10, 0], [0, -9]]), false).message, /不平衡/);
+    assert.match(saveVoucher(db, input([[-10, -1], [0, -10]]), false).message, /只能填写/);
+    assert.match(saveVoucher(db, input([[0, 0], [0, 0]]), false).message, /只能填写/);
+    assert.equal(postVouchers(db, [negative.voucherId, zero.voucherId]).ok, true);
+    const result = queryLedger(db, { kind: "journal", accountCode: "1001",
+      from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 } });
+    const entries = result.rows.filter((row) => row.kind === "entry");
+    assert.deepEqual(entries.map((row) => row.debit), [-10.13, 10, -10]);
+    assert.equal(entries[0].direction, "贷");
+    assert.equal(entries[0].balance, 10.13);
+    assert.equal(result.rows.find((row) => row.kind === "period").debit, -10.13);
+  } finally { db.close(); }
+});
+
+test("manual voucher numbers and attachment counts persist with monthly conflict checks", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec("CREATE TABLE bookset_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    db.prepare("INSERT INTO bookset_meta VALUES ('accounting_standard_code','ASBE_2006')").run();
+    ensureBooksetSettingsSchema(db);
+    ensureVoucherSchema(db, loadStandardSubjects("ASBE_2006"));
+    const lines = [
+      { lineNo: 1, summary: "现金", accountCode: "1001", accountName: "库存现金", detail: "", debit: 10, credit: 0 },
+      { lineNo: 2, summary: "银行", accountCode: "1002", accountName: "银行存款", detail: "", debit: 0, credit: 10 },
+      ...Array.from({ length: 9 }, (_, i) => ({ lineNo: i + 3, summary: "", accountCode: "", accountName: "", detail: "", debit: 0, credit: 0 }))
+    ];
+    const input = { voucherDate: "2026-01-01", voucherNo: 7, attachmentCount: 3, lines, attachments: [] };
+    const saved = saveVoucher(db, input, false);
+    assert.equal(saved.ok, true, saved.message);
+    assert.equal(getVoucher(db, saved.voucherId).voucherNo, 7);
+    assert.equal(getVoucher(db, saved.voucherId).attachmentCount, 3);
+    assert.match(saveVoucher(db, { ...input, voucherDate: "2026-01-02" }, false).message, /相同的凭证号/);
+    assert.equal(saveVoucher(db, { ...input, voucherDate: "2026-02-01" }, false).ok, true);
+    const auto = saveVoucher(db, { voucherDate: "2026-01-02", lines, attachments: [{ fileName: "a", filePath: "a" }] }, false);
+    assert.equal(getVoucher(db, auto.voucherId).voucherNo, 8);
+    assert.equal(getVoucher(db, auto.voucherId).attachmentCount, 1);
+    assert.match(saveVoucher(db, { ...input, voucherId: saved.voucherId, voucherNo: 8 }, false).message, /相同的凭证号/);
+    assert.equal(saveVoucher(db, { ...input, voucherId: saved.voucherId, voucherNo: 5, attachmentCount: 0 }, false).ok, true);
+    assert.equal(getVoucher(db, saved.voucherId).voucherNo, 5);
+    assert.equal(getVoucher(db, saved.voucherId).attachmentCount, 0);
+    for (const voucherNo of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.match(saveVoucher(db, { ...input, voucherNo }, false).message, /正整数/);
+    }
+    for (const attachmentCount of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.match(saveVoucher(db, { ...input, attachmentCount }, false).message, /非负整数/);
+    }
+    db.prepare("UPDATE voucher_records SET payload_json = ? WHERE voucher_id = ?")
+      .run(JSON.stringify({ lines, attachments: [{ fileName: "a", filePath: "a" }] }), saved.voucherId);
+    assert.equal(getVoucher(db, saved.voucherId).attachmentCount, 1);
+  } finally { db.close(); }
+});
+
 test("unposting is atomic, logs changes, respects closing and updates ledgers", () => {
   const db = new Database(":memory:");
   try {

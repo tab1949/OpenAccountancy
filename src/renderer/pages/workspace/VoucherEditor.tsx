@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { JSX } from "react";
-import { amountToUpper } from "../../../common/amount";
+import { amountInCents, amountToUpper } from "../../../common/amount";
 import { detailHierarchySuggestions } from "../../../common/detailHierarchy";
 import { voucherSummarySuggestions } from "../../../common/voucherSummaries";
 import type {
@@ -13,6 +13,7 @@ import type {
   VoucherRecord
 } from "../../../common/contracts";
 import { VoucherAccountDialog } from "../../components/VoucherAccountDialog";
+import { useCurrentAccountingPeriod } from "../../CurrentAccountingPeriodContext";
 
 interface VoucherEditorProps {
   voucher?: VoucherRecord;
@@ -42,12 +43,29 @@ function formatAmount(value: number): string {
   return value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function validAmountText(value: string): boolean {
+  return value === "" || (/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) &&
+    Number.isFinite(Number(value)) && Number.isSafeInteger(amountInCents(Number(value))));
+}
+
 export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps): JSX.Element {
+  const { currentAccountingPeriod } = useCurrentAccountingPeriod();
   const [accounts, setAccounts] = useState<VoucherAccountOption[]>([]);
   const [chartAccounts, setChartAccounts] = useState<ChartAccount[]>([]);
-  const [voucherDate, setVoucherDate] = useState(voucher?.voucherDate ?? localToday());
+  const [voucherDate, setVoucherDate] = useState(voucher?.voucherDate ?? currentAccountingPeriod?.date ?? localToday());
+  const [voucherNo, setVoucherNo] = useState(voucher ? String(voucher.voucherNo) : "");
   const [lines, setLines] = useState<VoucherLineInput[]>(voucher?.lines.length === 11 ? voucher.lines : createEmptyLines());
+  const [amountTexts, setAmountTexts] = useState<Record<number, { debit: string; credit: string }>>(() =>
+    Object.fromEntries(lines.map((line) => [line.lineNo, {
+      debit: line.debit ? String(line.debit) : "",
+      credit: line.credit ? String(line.credit) : ""
+    }]))
+  );
   const [attachments, setAttachments] = useState<VoucherAttachmentInput[]>(voucher?.attachments ?? []);
+  const [attachmentCount, setAttachmentCount] = useState(String(voucher?.attachmentCount ?? voucher?.attachments.length ?? 0));
+  const [manualAttachmentCount, setManualAttachmentCount] = useState(
+    voucher !== undefined && voucher.attachmentCount !== voucher.attachments.length
+  );
   const [activeAccountLine, setActiveAccountLine] = useState<number | null>(null);
   const [activeDetailLine, setActiveDetailLine] = useState<number | null>(null);
   const [activeSummaryLine, setActiveSummaryLine] = useState<number | null>(null);
@@ -58,15 +76,23 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
   const [newAccounts, setNewAccounts] = useState<{ details: UnmappedDetail[]; accounts: ChartAccount[]; standard: "ASBE_2006" | "SBE_2011" } | null>(null);
 
   useEffect(() => {
+    if (!voucher && currentAccountingPeriod?.date) setVoucherDate(currentAccountingPeriod.date);
+  }, [voucher, currentAccountingPeriod?.date]);
+
+  useEffect(() => {
     void Promise.all([window.openAccountancy.listVoucherAccounts(), window.openAccountancy.listChartAccounts()])
       .then(([voucherAccounts, chart]) => { setAccounts(voucherAccounts); setChartAccounts(chart); })
       .catch((error: unknown) => setMessage(`读取科目失败：${error instanceof Error ? error.message : String(error)}`));
   }, []);
 
-  const debitTotal = lines.reduce((total, line) => total + Math.round((line.debit || 0) * 100), 0) / 100;
-  const creditTotal = lines.reduce((total, line) => total + Math.round((line.credit || 0) * 100), 0) / 100;
+  const debitCents = lines.reduce((total, line) => total + amountInCents(line.debit), 0);
+  const creditCents = lines.reduce((total, line) => total + amountInCents(line.credit), 0);
+  const debitTotal = debitCents / 100;
+  const creditTotal = creditCents / 100;
   const populatedCount = lines.filter((line) => line.summary.trim() || line.accountCode || line.detail.trim() || line.debit || line.credit).length;
-  const balanced = debitTotal > 0 && Math.round(debitTotal * 100) === Math.round(creditTotal * 100);
+  const invalidAmount = Object.values(amountTexts).some((amount) => !validAmountText(amount.debit) || !validAmountText(amount.credit));
+  const balanced = !invalidAmount && Number.isSafeInteger(debitCents) && Number.isSafeInteger(creditCents) &&
+    debitCents === creditCents && lines.some((line) => amountInCents(line.debit) !== 0 || amountInCents(line.credit) !== 0);
   const visibleAccounts = useMemo(() => {
     const keyword = accountSearch.trim().toLocaleLowerCase();
     if (!keyword) return accounts;
@@ -77,6 +103,11 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
 
   const updateLine = (lineNo: number, patch: Partial<VoucherLineInput>): void => {
     setLines((current) => current.map((line) => (line.lineNo === lineNo ? { ...line, ...patch } : line)));
+  };
+
+  const updateAmount = (lineNo: number, side: "debit" | "credit", value: string): void => {
+    setAmountTexts((current) => ({ ...current, [lineNo]: { ...current[lineNo], [side]: value } }));
+    if (validAmountText(value)) updateLine(lineNo, { [side]: value === "" ? 0 : Number(value) });
   };
 
   const chooseAccount = (lineNo: number, account: VoucherAccountOption): void => {
@@ -102,6 +133,7 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
         if (!merged.some((current) => current.filePath === item.filePath)) merged.push(item);
       }
       setAttachments(merged);
+      if (!manualAttachmentCount) setAttachmentCount(String(merged.length));
       setMessage("");
     } catch (error) {
       setMessage(`选择附件失败：${(error as Error).message}`);
@@ -131,6 +163,14 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
         setMessage("该账期已结账，无法修改");
         return;
       }
+      if (voucherNo && (!/^\d+$/.test(voucherNo) || !Number.isSafeInteger(Number(voucherNo)) || Number(voucherNo) < 1)) {
+        setMessage("凭证号必须为正整数。");
+        return;
+      }
+      if (!/^\d+$/.test(attachmentCount) || !Number.isSafeInteger(Number(attachmentCount))) {
+        setMessage("附件张数必须为非负整数。");
+        return;
+      }
       let confirmUnpost = false;
       if (voucher?.status === "posted" && voucher.isPastPeriod) {
         confirmUnpost = window.confirm("您正在尝试反记账，确认则表示您知晓相关风险。修改该凭证后关联的账目将会自动重新计算。");
@@ -140,8 +180,10 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
       const payload: VoucherInput = {
         voucherId: voucher?.voucherId,
         voucherDate,
+        voucherNo: voucherNo ? Number(voucherNo) : undefined,
         lines,
-        attachments
+        attachments,
+        attachmentCount: Number(attachmentCount)
       };
       const result = await window.openAccountancy.saveVoucher(payload, confirmUnpost);
       setMessage(result.message);
@@ -186,8 +228,8 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
       <fieldset className="voucher-editor-fields" disabled={saving || savedVoucherId !== null}>
       <div className="voucher-meta-row">
         <label>日期<input type="date" value={voucherDate} onChange={(event) => setVoucherDate(event.target.value)} /></label>
-        {voucher ? <span>凭证号：{voucher.voucherNo}</span> : <span>凭证号：保存时自动生成</span>}
-        <span>附件：{attachments.length} 张</span>
+        <label>凭证号<input type="text" inputMode="numeric" placeholder={voucher ? "留空保持原凭证号" : "保存时自动生成"} value={voucherNo} onChange={(event) => setVoucherNo(event.target.value)} /></label>
+        <label>附件（张）<input type="text" inputMode="numeric" value={attachmentCount} onChange={(event) => { setAttachmentCount(event.target.value); setManualAttachmentCount(true); }} /></label>
         <button type="button" className="btn btn-small" onClick={() => void addAttachments()}>添加原始凭证</button>
       </div>
 
@@ -196,7 +238,11 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
           {attachments.map((item) => (
             <li key={item.filePath}>
               <span>{item.fileName}</span>
-              <button type="button" aria-label={`移除 ${item.fileName}`} onClick={() => setAttachments((current) => current.filter((file) => file.filePath !== item.filePath))}>移除</button>
+              <button type="button" aria-label={`移除 ${item.fileName}`} onClick={() => {
+                const remaining = attachments.filter((file) => file.filePath !== item.filePath);
+                setAttachments(remaining);
+                if (!manualAttachmentCount) setAttachmentCount(String(remaining.length));
+              }}>移除</button>
             </li>
           ))}
         </ul>
@@ -316,10 +362,10 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
                     ) : null}
                   </td>
                   <td>
-                    <input aria-label={`第${line.lineNo}行借方发生额`} type="number" min="0" step="0.01" disabled={!canEnterAmount || line.credit > 0} value={line.debit || ""} onChange={(event) => updateLine(line.lineNo, { debit: Number(event.target.value) || 0, credit: 0 })} />
+                    <input aria-label={`第${line.lineNo}行借方发生额`} type="text" inputMode="decimal" disabled={!canEnterAmount || !validAmountText(amountTexts[line.lineNo]!.credit) || line.credit !== 0} value={amountTexts[line.lineNo]!.debit} onChange={(event) => updateAmount(line.lineNo, "debit", event.target.value)} />
                   </td>
                   <td>
-                    <input aria-label={`第${line.lineNo}行贷方发生额`} type="number" min="0" step="0.01" disabled={!canEnterAmount || line.debit > 0} value={line.credit || ""} onChange={(event) => updateLine(line.lineNo, { credit: Number(event.target.value) || 0, debit: 0 })} />
+                    <input aria-label={`第${line.lineNo}行贷方发生额`} type="text" inputMode="decimal" disabled={!canEnterAmount || !validAmountText(amountTexts[line.lineNo]!.debit) || line.debit !== 0} value={amountTexts[line.lineNo]!.credit} onChange={(event) => updateAmount(line.lineNo, "credit", event.target.value)} />
                   </td>
                 </tr>
               );
@@ -336,7 +382,8 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
       </div>
       </fieldset>
 
-      {populatedCount > 0 && !balanced ? <p className="voucher-warning">当前借贷不平衡</p> : null}
+      {invalidAmount ? <p className="voucher-warning">请输入有效的借贷金额。</p> :
+        populatedCount > 0 && !balanced ? <p className="voucher-warning">当前借贷不平衡</p> : null}
       {message ? <p className="auth-hint">{message}</p> : null}
       <div className="auth-actions voucher-editor-actions">
         {balanced && savedVoucherId === null ? <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>{saving ? "保存中..." : "保存凭证"}</button> : null}

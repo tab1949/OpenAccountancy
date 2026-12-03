@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { amountInCents } from "../common/amount";
 import { ensureChartSchema, listChartAccounts, listUnmappedDetails } from "./chartAccounts";
 import type {
   BookkeepingResult,
@@ -24,6 +25,7 @@ interface VoucherRow {
 interface VoucherPayload {
   lines: VoucherInput["lines"];
   attachments: VoucherAttachmentInput[];
+  attachmentCount?: number;
 }
 
 export interface VoucherSubjectSeed {
@@ -114,7 +116,8 @@ function parsePayload(row: VoucherRow): VoucherPayload {
     const payload = JSON.parse(row.payload_json) as VoucherPayload;
     return {
       lines: Array.isArray(payload.lines) ? payload.lines : [],
-      attachments: Array.isArray(payload.attachments) ? payload.attachments : []
+      attachments: Array.isArray(payload.attachments) ? payload.attachments : [],
+      attachmentCount: payload.attachmentCount
     };
   } catch {
     return { lines: [], attachments: [] };
@@ -180,6 +183,7 @@ function toRecord(db: Database.Database, row: VoucherRow): VoucherRecord {
     amount: row.amount,
     lines: payload.lines,
     attachments: payload.attachments,
+    attachmentCount: payload.attachmentCount ?? payload.attachments.length,
     periodClosed: isPeriodClosed(db, row.voucher_date),
     isCurrentPeriod: isCurrentPeriod(db, row.voucher_date),
     isPastPeriod: isPastPeriod(db, row.voucher_date)
@@ -189,6 +193,13 @@ function toRecord(db: Database.Database, row: VoucherRow): VoucherRecord {
 function validateVoucher(db: Database.Database, input: VoucherInput): { ok: true; amount: number } | { ok: false; message: string } {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.voucherDate) || Number.isNaN(Date.parse(input.voucherDate))) {
     return { ok: false, message: "请选择有效的凭证日期。" };
+  }
+
+  if (input.voucherNo !== undefined && (!Number.isSafeInteger(input.voucherNo) || input.voucherNo < 1)) {
+    return { ok: false, message: "凭证号必须为正整数。" };
+  }
+  if (input.attachmentCount !== undefined && (!Number.isSafeInteger(input.attachmentCount) || input.attachmentCount < 0)) {
+    return { ok: false, message: "附件张数必须为非负整数。" };
   }
 
   if (input.lines.length !== 11) {
@@ -239,21 +250,27 @@ function validateVoucher(db: Database.Database, input: VoucherInput): { ok: true
       return { ok: false, message: `第 ${line.lineNo} 行明细科目必须从固定选项中选择。` };
     }
 
-    if (!Number.isFinite(line.debit) || !Number.isFinite(line.credit) || line.debit < 0 || line.credit < 0) {
+    if (!Number.isFinite(line.debit) || !Number.isFinite(line.credit)) {
       return { ok: false, message: `第 ${line.lineNo} 行金额无效。` };
     }
 
-    const debit = Math.round(line.debit * 100);
-    const credit = Math.round(line.credit * 100);
-    if ((debit > 0) === (credit > 0)) {
+    const debit = amountInCents(line.debit);
+    const credit = amountInCents(line.credit);
+    if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) {
+      return { ok: false, message: `第 ${line.lineNo} 行金额超出计算范围。` };
+    }
+    if ((debit !== 0) === (credit !== 0)) {
       return { ok: false, message: `第 ${line.lineNo} 行只能填写借方或贷方其中一项金额。` };
     }
 
     debitCents += debit;
     creditCents += credit;
+    if (!Number.isSafeInteger(debitCents) || !Number.isSafeInteger(creditCents)) {
+      return { ok: false, message: "凭证合计金额超出计算范围。" };
+    }
   }
 
-  if (debitCents <= 0 || debitCents !== creditCents) {
+  if (debitCents !== creditCents) {
     return { ok: false, message: "当前借贷不平衡。" };
   }
 
@@ -409,7 +426,7 @@ export function saveVoucher(db: Database.Database, input: VoucherInput, confirmU
   const now = new Date().toISOString();
   const payloadJson = JSON.stringify({ lines: input.lines.map((line) => ({
     ...line, detailAccountCode: line.detailAccountCode || (!line.detail.trim() ? line.accountCode : undefined)
-  })), attachments: input.attachments });
+  })), attachments: input.attachments, attachmentCount: input.attachmentCount ?? input.attachments.length });
   const transaction = db.transaction(() => {
     let voucherId = input.voucherId;
     let existing: VoucherRow | undefined;
@@ -426,8 +443,14 @@ export function saveVoucher(db: Database.Database, input: VoucherInput, confirmU
         throw new Error("需要确认反记账警告后才能修改该往期凭证。");
       }
 
-      db.prepare(`UPDATE voucher_records SET voucher_date = ?, status = 'draft', amount = ?, payload_json = ?, updated_at = ? WHERE voucher_id = ?`)
-        .run(input.voucherDate, validation.amount, payloadJson, now, voucherId);
+      const voucherNo = input.voucherNo ?? existing.voucher_no;
+      if (voucherNo !== existing.voucher_no || input.voucherDate.slice(0, 7) !== existing.voucher_date.slice(0, 7)) {
+        const duplicate = db.prepare("SELECT 1 FROM voucher_records WHERE substr(voucher_date, 1, 7) = ? AND voucher_no = ? AND voucher_id <> ?")
+          .get(input.voucherDate.slice(0, 7), voucherNo, voucherId);
+        if (duplicate) throw new Error("该月份已存在相同的凭证号。");
+      }
+      db.prepare(`UPDATE voucher_records SET voucher_date = ?, voucher_no = ?, status = 'draft', amount = ?, payload_json = ?, updated_at = ? WHERE voucher_id = ?`)
+        .run(input.voucherDate, voucherNo, validation.amount, payloadJson, now, voucherId);
       if (existing.status === "posted") {
         db.prepare("INSERT INTO voucher_posting_log (voucher_id, action_type, action_time) VALUES (?, 'unpost', ?)")
           .run(voucherId, now);
@@ -435,10 +458,14 @@ export function saveVoucher(db: Database.Database, input: VoucherInput, confirmU
     } else {
       const next = db.prepare("SELECT COALESCE(MAX(voucher_no), 0) + 1 AS next_no FROM voucher_records WHERE substr(voucher_date, 1, 7) = ?")
         .get(input.voucherDate.slice(0, 7)) as { next_no: number };
+      const voucherNo = input.voucherNo ?? next.next_no;
+      if (!Number.isSafeInteger(voucherNo) || voucherNo < 1) throw new Error("无法自动生成有效的凭证号。");
+      if (input.voucherNo !== undefined && db.prepare("SELECT 1 FROM voucher_records WHERE substr(voucher_date, 1, 7) = ? AND voucher_no = ?")
+        .get(input.voucherDate.slice(0, 7), voucherNo)) throw new Error("该月份已存在相同的凭证号。");
       const result = db.prepare(`INSERT INTO voucher_records
         (voucher_date, voucher_no, status, amount, payload_json, created_at, updated_at)
         VALUES (?, ?, 'draft', ?, ?, ?, ?)`)
-        .run(input.voucherDate, next.next_no, validation.amount, payloadJson, now, now);
+        .run(input.voucherDate, voucherNo, validation.amount, payloadJson, now, now);
       voucherId = Number(result.lastInsertRowid);
     }
 

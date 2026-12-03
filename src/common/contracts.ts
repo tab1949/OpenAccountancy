@@ -264,8 +264,10 @@ export interface VoucherAttachmentInput {
 export interface VoucherInput {
   voucherId?: number;
   voucherDate: string;
+  voucherNo?: number;
   lines: VoucherLineInput[];
   attachments: VoucherAttachmentInput[];
+  attachmentCount?: number;
 }
 
 export interface VoucherRecord {
@@ -276,6 +278,7 @@ export interface VoucherRecord {
   amount: number;
   lines: VoucherLineInput[];
   attachments: VoucherAttachmentInput[];
+  attachmentCount: number;
   periodClosed: boolean;
   isCurrentPeriod: boolean;
   isPastPeriod: boolean;

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { BrowserWindow, dialog } from "electron";
 import ExcelJS from "exceljs";
-import { amountToUpper } from "../common/amount";
+import { amountInCents, amountToUpper } from "../common/amount";
 import type { OperationResult, VoucherExportOptions, VoucherLineInput, VoucherRecord } from "../common/contracts";
 
 const green = "FF185D3B";
@@ -37,7 +37,7 @@ function account(line: VoucherLineInput): string {
 }
 
 function total(lines: (VoucherLineInput | undefined)[], side: "debit" | "credit"): number {
-  return lines.reduce((sum, line) => sum + Math.round((line?.[side] ?? 0) * 100), 0) / 100;
+  return lines.reduce((sum, line) => sum + amountInCents(line?.[side] ?? 0), 0) / 100;
 }
 
 function escapeHtml(value: string): string {
@@ -89,7 +89,7 @@ function voucherSheet(workbook: ExcelJS.Workbook, record: VoucherRecord, index: 
   sheet.mergeCells("D2:E2");
   sheet.getCell("A2").value = rich("日期：", record.voucherDate);
   sheet.getCell("C2").value = rich("编号：", String(record.voucherNo));
-  sheet.getCell("D2").value = rich("附件：共", String(record.attachments.length), "张");
+  sheet.getCell("D2").value = rich("附件：共", String(record.attachmentCount), "张");
   sheet.getRow(2).height = 22;
   headings.forEach((heading, i) => { sheet.getCell(3, i + 1).value = heading; });
   for (let row = 3; row <= 15; row += 1) {
@@ -145,7 +145,7 @@ function pdfMarkup(records: VoucherRecord[], allLines: (VoucherLineInput | undef
   const pages = records.map((record, index) => {
     const lines = allLines[index]!;
     return `<section class="voucher"><h1>记账凭证</h1>
-      <div class="meta"><span>日期：<b>${text(record.voucherDate)}</b></span><span>编号：<b>${record.voucherNo}</b></span><span>附件：共<b>${record.attachments.length}</b>张</span></div>
+      <div class="meta"><span>日期：<b>${text(record.voucherDate)}</b></span><span>编号：<b>${record.voucherNo}</b></span><span>附件：共<b>${record.attachmentCount}</b>张</span></div>
       <table><colgroup><col style="width:24%"><col style="width:21%"><col style="width:21%"><col style="width:17%"><col style="width:17%"></colgroup>
       <thead><tr>${headings.map((heading) => `<th>${heading}</th>`).join("")}</tr></thead><tbody>
       ${lines.map((line) => `<tr>${entry(line?.summary ?? "", 0)}${entry(line ? account(line) : "", 1)}${entry(line?.detail ?? "", 2)}<td class="number">${money(line?.debit ?? 0)}</td><td class="number">${money(line?.credit ?? 0)}</td></tr>`).join("")}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import type { VoucherExportOptions, VoucherRecord, VoucherSearchPayload } from "@common/contracts";
+import { useCurrentAccountingPeriod } from "../../CurrentAccountingPeriodContext";
 import { VoucherEditor } from "./VoucherEditor";
 
 type DatePreset = "custom" | "month" | "3days" | "7days" | "30days" | "90days" | "lastWeek" | "lastMonth";
@@ -59,22 +60,23 @@ function amountText(value: number): string {
 }
 
 export function VoucherQueryPage(): JSX.Element {
+  const { currentAccountingPeriod } = useCurrentAccountingPeriod();
   const [records, setRecords] = useState<VoucherRecord[]>([]);
   const lastQuery = useRef<VoucherSearchPayload | null>(null);
   const [resultsBooksetId, setResultsBooksetId] = useState<number | null>(null);
-  const [filterGroup, setFilterGroup] = useState<FilterGroup>("date");
+  const [filterGroup, setFilterGroup] = useState<FilterGroup>("month");
   const [datePreset, setDatePreset] = useState<DatePreset>("month");
   const [dateFrom, setDateFrom] = useState(() => getPresetRange("month").from);
   const [dateTo, setDateTo] = useState(() => getPresetRange("month").to);
-  const [month, setMonth] = useState("");
+  const [month, setMonth] = useState(() => (currentAccountingPeriod?.date ?? dateOnly(new Date())).slice(0, 7));
   const [voucherNoFrom, setVoucherNoFrom] = useState("");
   const [voucherNoTo, setVoucherNoTo] = useState("");
   const [keyword, setKeyword] = useState("");
   const [selected, setSelected] = useState<VoucherRecord | null>(null);
   const [editing, setEditing] = useState<VoucherRecord | null>(null);
   const [message, setMessage] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("voucherDate");
-  const [sortAscending, setSortAscending] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>("voucherNo");
+  const [sortAscending, setSortAscending] = useState(true);
   const [searching, setSearching] = useState(false);
   const [unposting, setUnposting] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<number>>(() => new Set());
@@ -367,7 +369,8 @@ export function VoucherQueryPage(): JSX.Element {
                   onChange={(event) => setCheckedIds(event.target.checked ? new Set(sortedRecords.map((record) => record.voucherId)) : new Set())} />全选</label></th>
                 <th><button type="button" disabled={moving} onClick={() => chooseSort("voucherDate")}>日期{sortKey === "voucherDate" ? (sortAscending ? " ↑" : " ↓") : ""}</button></th>
                 <th><button type="button" disabled={moving} onClick={() => chooseSort("voucherNo")}>凭证号{sortKey === "voucherNo" ? (sortAscending ? " ↑" : " ↓") : ""}</button></th>
-                <th><button type="button" disabled={moving} onClick={() => chooseSort("amount")}>金额{sortKey === "amount" ? (sortAscending ? " ↑" : " ↓") : ""}</button></th>
+                <th>摘要...</th>
+                <th className="voucher-result-amount"><button type="button" disabled={moving} onClick={() => chooseSort("amount")}>金额{sortKey === "amount" ? (sortAscending ? " ↑" : " ↓") : ""}</button></th>
                 <th>状态</th>
                 <th>详情</th>
               </tr>
@@ -390,7 +393,8 @@ export function VoucherQueryPage(): JSX.Element {
                     </span></td>
                   <td>{record.voucherDate}</td>
                   <td>{record.voucherNo}</td>
-                  <td>{amountText(record.amount)}</td>
+                  <td>{record.lines.find((line) => line.lineNo === 1)?.summary ?? ""}</td>
+                  <td className="voucher-result-amount">{amountText(record.amount)}</td>
                   <td>{record.status === "posted" ? "已记账" : "未记账"}</td>
                   <td><button type="button" className="link-button" disabled={deleting || moving} onClick={() => setSelected(record)}>查看</button></td>
                 </tr>
@@ -427,7 +431,7 @@ export function VoucherQueryPage(): JSX.Element {
         <div className="modal-backdrop" role="presentation" onClick={() => { if (!unposting) setSelected(null); }}>
           <div className="modal-card voucher-detail-modal" role="dialog" aria-modal="true" aria-label="凭证详情" onClick={(event) => event.stopPropagation()}>
             <header className="voucher-detail-heading">
-              <div><h2>记账凭证</h2><p>{selected.voucherDate}　编号：{selected.voucherNo}　附件：共{selected.attachments.length}张</p></div>
+              <div><h2>记账凭证</h2><p>{selected.voucherDate}　编号：{selected.voucherNo}　附件：共{selected.attachmentCount}张</p></div>
               <span>{selected.status === "posted" ? "已记账" : "未记账"}</span>
             </header>
             <div className="voucher-table-scroll">

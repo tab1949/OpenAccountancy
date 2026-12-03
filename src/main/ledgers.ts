@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { amountInCents } from "../common/amount";
 import type { ChartAccount, LedgerQuery, LedgerResult, LedgerRow, TrialBalanceRow, VoucherLineInput } from "../common/contracts";
 import { cashierJournals } from "../common/cashierJournal";
 import { listChartAccounts } from "./chartAccounts";
@@ -25,8 +26,8 @@ interface Posting {
 }
 
 function cents(value: number): number {
-  if (!Number.isFinite(value) || value < 0) throw new Error("凭证金额无效，无法生成账簿。");
-  const result = Math.round(value * 100);
+  if (!Number.isFinite(value)) throw new Error("凭证金额无效，无法生成账簿。");
+  const result = amountInCents(value);
   if (!Number.isSafeInteger(result)) throw new Error("凭证金额超出计算范围。");
   return result;
 }

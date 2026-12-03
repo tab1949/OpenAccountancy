@@ -694,6 +694,10 @@ a:hover {
 	background: #fff;
 }
 
+.voucher-meta-row input[inputmode="numeric"] {
+	width: 150px;
+}
+
 .voucher-table-scroll,
 .voucher-result-scroll {
 	overflow: auto;
@@ -1014,6 +1018,10 @@ a:hover {
 	font: inherit;
 	padding: 0;
 	cursor: pointer;
+}
+
+.voucher-result-table .voucher-result-amount {
+	text-align: right;
 }
 
 .voucher-result-table tbody tr:hover {

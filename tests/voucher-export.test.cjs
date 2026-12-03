@@ -29,7 +29,7 @@ test("exports selected vouchers as a list, A5 worksheets and A5 PDF pages", asyn
     const { exportVouchers } = require("../dist/electron/main/voucherExport.js");
     const line = (lineNo, summary, debit, credit) => ({ lineNo, summary, accountCode: "1001", accountName: "库存现金", detail: "备用金", debit, credit });
     const record = (voucherId, voucherNo, lines) => ({ voucherId, voucherNo, voucherDate: "2026-03-01", amount: 12.34, lines,
-      attachments: [{ fileName: "a", filePath: "a" }], status: "posted", periodClosed: false, isCurrentPeriod: true, isPastPeriod: false });
+      attachments: [{ fileName: "a", filePath: "a" }], attachmentCount: 3, status: "posted", periodClosed: false, isCurrentPeriod: true, isPastPeriod: false });
     const records = [
       record(2, 8, [line(3, "<script>", 0, 12.34), line(1, "=text", 12.34, 0),
         { lineNo: 4, summary: "", accountCode: "", accountName: "", detail: "", debit: 0, credit: 0 }]),
@@ -61,6 +61,7 @@ test("exports selected vouchers as a list, A5 worksheets and A5 PDF pages", asyn
     assert.equal(sheet.pageSetup.fitToWidth, 1);
     assert.equal(sheet.pageSetup.fitToHeight, 1);
     assert.equal(sheet.getCell("A1").value, "记账凭证");
+    assert.equal(sheet.getCell("D2").value.richText[1].text, "3");
     assert.equal(sheet.getCell("A1").font.color.argb, "FF185D3B");
     assert.equal(sheet.getCell("A3").font.color.argb, "FF185D3B");
     assert.equal(sheet.getCell("A4").font.color.argb, "FF000000");
@@ -86,6 +87,7 @@ test("exports selected vouchers as a list, A5 worksheets and A5 PDF pages", asyn
     assert.equal((markup.match(/<tbody>/g) || []).length, 2);
     assert.equal((markup.match(/<tbody>[\s\S]*?<\/tbody>/g)[0].match(/<tr>/g) || []).length, 11);
     assert.match(markup, /&lt;script&gt;/);
+    assert.match(markup, /附件：共<b>3<\/b>张/);
     assert.doesNotMatch(markup, /<script>/);
     assert.ok(markup.indexOf("=text") < markup.indexOf("第二张"));
     const bodies = markup.match(/<tbody>[\s\S]*?<\/tbody>/g);
@@ -93,6 +95,19 @@ test("exports selected vouchers as a list, A5 worksheets and A5 PDF pages", asyn
     assert.match(bodies[1].match(/<tr>[\s\S]*?<\/tr>/g)[2], /（以下空白）/);
     assert.match(markup, /@page \{ size: A5 landscape/);
     assert.match(markup, /break-after: page/);
+
+    const negative = record(3, 9, [line(1, "冲销", -10.125, 0), line(2, "冲销", 0, -10.125)]);
+    destination = path.join(directory, "negative.xlsx");
+    await exportVouchers([negative], { format: "xlsx", layout: "voucher" });
+    const negativeBook = new ExcelJS.Workbook();
+    await negativeBook.xlsx.readFile(destination);
+    assert.equal(negativeBook.worksheets[0].getCell("D4").value, -10.125);
+    assert.equal(negativeBook.worksheets[0].getCell("D15").value, -10.13);
+    assert.match(negativeBook.worksheets[0].getCell("A15").value.richText[1].text, /^人民币负/);
+    destination = path.join(directory, "negative.pdf");
+    await exportVouchers([negative], { format: "pdf" });
+    assert.match(markup, /人民币负/);
+    assert.match(markup, /<td class="number">-10\.13<\/td>/);
 
     const longRecord = record(3, 9, [line(1, "摘要".repeat(80), 12.34, 0), line(2, "贷方", 0, 12.34)]);
     destination = path.join(directory, "long.xlsx");

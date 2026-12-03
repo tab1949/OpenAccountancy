@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
-import type { ChartAccount, UnmappedDetail, VoucherRecord } from "../../../common/contracts";
+import type { ChartAccount, CurrentAccountingPeriod, UnmappedDetail, VoucherRecord } from "../../../common/contracts";
 import { VoucherAccountDialog } from "../../components/VoucherAccountDialog";
 import type { ShellContextState } from "../types";
 
@@ -9,8 +9,32 @@ function money(value: number): string {
   return value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+export function bookkeepingDateRange(
+  period: CurrentAccountingPeriod | null, enabled: boolean, fromMonth: string, toMonth: string
+): { dateFrom: string; dateTo: string } {
+  if (!enabled) {
+    if (!period) throw new Error("请先在工具栏选择会计期间。");
+    return { dateFrom: period.startDate, dateTo: period.endDate };
+  }
+  const validMonth = (month: string): boolean => /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+  if (!validMonth(fromMonth) || !validMonth(toMonth)) throw new Error("请选择完整的起止月份。");
+  if (fromMonth > toMonth) throw new Error("起始月份不能晚于结束月份。");
+  const [year, month] = toMonth.split("-").map(Number);
+  const lastDay = new Date(0);
+  lastDay.setUTCHours(0, 0, 0, 0);
+  lastDay.setUTCFullYear(year!, month!, 0);
+  return { dateFrom: `${fromMonth}-01`, dateTo: lastDay.toISOString().slice(0, 10) };
+}
+
 export function BookkeepingPage(): ReactElement {
   const { shellState } = useOutletContext<ShellContextState>();
+  const currentPeriod = shellState.currentAccountingPeriod;
+  const [rangeEnabled, setRangeEnabled] = useState(false);
+  const [fromMonth, setFromMonth] = useState(() => currentPeriod?.date.slice(0, 7) ?? "");
+  const [toMonth, setToMonth] = useState(() => currentPeriod?.date.slice(0, 7) ?? "");
+  const activeFromMonth = rangeEnabled ? fromMonth : "";
+  const activeToMonth = rangeEnabled ? toMonth : "";
+  const requestVersion = useRef(0);
   const [vouchers, setVouchers] = useState<VoucherRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [postedVouchers, setPostedVouchers] = useState<VoucherRecord[]>([]);
@@ -24,24 +48,42 @@ export function BookkeepingPage(): ReactElement {
   const [standard, setStandard] = useState<"ASBE_2006" | "SBE_2011">("ASBE_2006");
 
   const refresh = async (): Promise<boolean> => {
+    const version = ++requestVersion.current;
     setLoading(true);
     try {
-      const [records, posted] = await Promise.all([
-        window.openAccountancy.searchVouchers({ status: "draft" }),
-        window.openAccountancy.searchVouchers({ status: "posted" })
+      const range = bookkeepingDateRange(currentPeriod, rangeEnabled, activeFromMonth, activeToMonth);
+      const [draftResult, postedResult] = await Promise.all([
+        window.openAccountancy.searchVouchersWithBookset({ ...range, status: "draft" }),
+        window.openAccountancy.searchVouchersWithBookset({ ...range, status: "posted" })
       ]);
+      if (version !== requestVersion.current) return false;
+      if (draftResult.booksetId !== postedResult.booksetId) throw new Error("账套已切换，请重新刷新。");
+      const records = draftResult.records;
+      const posted = postedResult.records;
       setVouchers(records);
       setPostedVouchers(posted);
       setSelectedIds((current) => current.filter((id) => records.some((voucher) => voucher.voucherId === id)));
       setSelectedPostedIds((current) => current.filter((id) => posted.some((voucher) => voucher.voucherId === id && !voucher.periodClosed)));
       return true;
     } catch (error) {
-      setMessage(`读取凭证失败：${(error as Error).message}`);
+      if (version !== requestVersion.current) return false;
+      setVouchers([]);
+      setPostedVouchers([]);
+      setSelectedIds([]);
+      setSelectedPostedIds([]);
+      setMessage(`读取凭证失败：${error instanceof Error ? error.message : String(error)}`);
       return false;
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!rangeEnabled && currentPeriod) {
+      setFromMonth(currentPeriod.date.slice(0, 7));
+      setToMonth(currentPeriod.date.slice(0, 7));
+    }
+  }, [currentPeriod?.date, rangeEnabled]);
 
   useEffect(() => {
     setVouchers([]);
@@ -49,8 +91,20 @@ export function BookkeepingPage(): ReactElement {
     setPostedVouchers([]);
     setSelectedPostedIds([]);
     setUnmapped(null);
+    setMessage("");
     void refresh();
-  }, [shellState]);
+    return () => { requestVersion.current += 1; };
+  }, [shellState, rangeEnabled, activeFromMonth, activeToMonth]);
+
+  const changeRange = (change: () => void): void => {
+    requestVersion.current += 1;
+    setVouchers([]);
+    setPostedVouchers([]);
+    setSelectedIds([]);
+    setSelectedPostedIds([]);
+    setLoading(true);
+    change();
+  };
 
   const toggle = (id: number): void => {
     setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
@@ -59,7 +113,7 @@ export function BookkeepingPage(): ReactElement {
   const toggleAll = (): void => {
     setSelectedIds(selectedIds.length === vouchers.length ? [] : vouchers.map((voucher) => voucher.voucherId));
   };
-  const eligibleSelectedIds = (): number[] => selectedIds.filter((id) => !vouchers.find((voucher) => voucher.voucherId === id)?.periodClosed);
+  const eligibleSelectedIds = (): number[] => selectedIds.filter((id) => vouchers.some((voucher) => voucher.voucherId === id && !voucher.periodClosed));
 
   const unpostSelected = async (): Promise<void> => {
     if (!selectedPostedIds.length) return;
@@ -87,11 +141,14 @@ export function BookkeepingPage(): ReactElement {
     if (!selectedIds.length) return;
     setPosting(true);
     setMessage("");
+    const version = requestVersion.current;
     try {
-      const eligibleIds = selectedIds.filter((id) => !vouchers.find((voucher) => voucher.voucherId === id)?.periodClosed);
+      const eligibleIds = eligibleSelectedIds();
       const unresolved = await window.openAccountancy.listUnmappedDetails(eligibleIds);
+      if (version !== requestVersion.current) return;
       if (unresolved.length) {
         const [list, settings] = await Promise.all([window.openAccountancy.listChartAccounts(), window.openAccountancy.getBooksetSettings()]);
+        if (version !== requestVersion.current) return;
         if (!settings) throw new Error("请先打开账套。");
         setAccounts(list);
         setStandard(settings.identity.accountingStandard);
@@ -114,10 +171,20 @@ export function BookkeepingPage(): ReactElement {
 
   return (
     <section className="voucher-query-page">
+      <div className="panel bookkeeping-range">
+        <label><input type="checkbox" checked={rangeEnabled} disabled={posting || unposting || Boolean(unmapped)}
+          onChange={(event) => changeRange(() => setRangeEnabled(event.target.checked))} />显示时间范围内的凭证</label>
+        <div className="bookkeeping-range-months">
+          <label>从 <input type="month" aria-label="起始月份" value={fromMonth} disabled={!rangeEnabled || posting || unposting || Boolean(unmapped)}
+            onChange={(event) => changeRange(() => setFromMonth(event.target.value))} /></label>
+          <label>到 <input type="month" aria-label="结束月份" value={toMonth} disabled={!rangeEnabled || posting || unposting || Boolean(unmapped)}
+            onChange={(event) => changeRange(() => setToMonth(event.target.value))} /></label>
+        </div>
+      </div>
       <div className="panel voucher-bookkeeping-toolbar">
         <div><h2>待记账凭证</h2><p>选择已平衡且未记账的凭证，可直接执行记账，无需审批。</p></div>
         <div className="auth-actions">
-          <button type="button" className="btn" disabled={loading || posting || unposting || Boolean(unmapped)} onClick={() => void refresh()}>刷新</button>
+          <button type="button" className="btn" disabled={loading || posting || unposting || Boolean(unmapped)} onClick={() => { setMessage(""); void refresh(); }}>刷新</button>
           <button type="button" className="btn btn-primary" disabled={loading || posting || unposting || Boolean(unmapped) || selectedIds.length === 0} onClick={() => void postSelected()}>
             {posting ? "记账中..." : `记账（${selectedIds.length}）`}
           </button>

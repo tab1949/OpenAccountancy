@@ -665,6 +665,25 @@ a:hover {
 	font-size: 13px;
 }
 
+.bookkeeping-range {
+	display: grid;
+	gap: 10px;
+}
+
+.bookkeeping-range-months {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+}
+
+.bookkeeping-range-months input {
+	min-height: 34px;
+	border: 1px solid #bac6d0;
+	border-radius: 6px;
+	padding: 5px 8px;
+}
+
 .voucher-meta-row {
 	display: flex;
 	align-items: end;

@@ -30,11 +30,14 @@ test("trial balance renders two grouped header rows and no uppercase total", asy
     assert.match(otherBody, /<td>期初余额<\/td><td>0\.00<\/td><td>0\.00<\/td><td>平<\/td><td>0\.00<\/td>/);
     const summary = accountSummaryTable({ kind: "trial-balance", rows: [], balances: [
       { code: "1001", name: "库存现金", category: "资产", level: 1, debit: 1, credit: 0 },
+      { code: "100101", name: "备用金", category: "资产", level: 2, debit: 1, credit: 0, unpostedMovement: true },
       { code: "2202", name: "应付账款", category: "负债", level: 1, debit: 0, credit: 1 }
     ] });
     const summaryBody = renderToStaticMarkup(React.createElement(LedgerTableBody, { table: summary, kind: "trial-balance" }));
     assert.match(summaryBody, /<td>1\.资产类<\/td><td><\/td><td><\/td><td>2\.负债类<\/td>/);
     assert.match(summaryBody, /<td>1001 库存现金<\/td><td>1\.00<\/td><td><\/td><td>2202 应付账款<\/td>/);
+    assert.match(summaryBody, /<td class="ledger-unposted ledger-detail">  100101   备用金（含未记账凭证）<\/td><td class="ledger-detail">1\.00<\/td><td class="ledger-detail"><\/td><td><\/td>/);
+    assert.match(summaryBody, /<td>合计<\/td><td colSpan="5">借：1\.00　贷：1\.00<\/td>/);
   } finally {
     await server.close();
   }

@@ -12,7 +12,7 @@ export interface LedgerHeaderCell {
 export interface LedgerTable {
   headers: string[];
   headerRows: LedgerHeaderCell[][];
-  rows: Array<{ kind: string; cells: Cell[]; unpostedCells?: number[] }>;
+  rows: Array<{ kind: string; cells: Cell[]; unpostedCells?: number[]; detailCells?: number[]; cellColSpans?: Record<number, number> }>;
 }
 
 export function formatLedgerCell(value: Cell, kind: LedgerKind): string {
@@ -37,39 +37,37 @@ export function accountSummaryTable(result: LedgerResult, indentStyle = DEFAULT_
   const split = Math.ceil(ordered.length / 2);
   const left = ordered.slice(0, split);
   const right = ordered.slice(split);
-  const column = (rows: TrialBalanceRow[]): Array<{ cells: Cell[]; unposted?: boolean }> => {
-    const entries: Array<{ cells: Cell[]; unposted?: boolean }> = [];
+  const column = (rows: TrialBalanceRow[]): Array<{ cells: Cell[]; unposted?: boolean; detail?: boolean }> => {
+    const entries: Array<{ cells: Cell[]; unposted?: boolean; detail?: boolean }> = [];
     let previous: TrialBalanceRow["category"] | undefined;
     for (const row of rows) {
       if (row.category !== previous) {
         entries.push({ cells: [`${categories.indexOf(row.category) + 1}.${row.category}类`, "", ""] });
         previous = row.category;
       }
-      entries.push({ cells: [`${indentAccount(row.code, row.level, indentStyle)} ${indentAccount(row.name, row.level, indentStyle)}${row.unpostedMovement ? "（含未记账凭证）" : ""}`, row.debit, row.credit], unposted: row.unpostedMovement });
+      entries.push({ cells: [`${indentAccount(row.code, row.level, indentStyle)} ${indentAccount(row.name, row.level, indentStyle)}${row.unpostedMovement ? "（含未记账凭证）" : ""}`, row.debit, row.credit], unposted: row.unpostedMovement, detail: row.level > 1 });
     }
     return entries;
   };
   const leftCells = column(left);
   const rightCells = column(right);
-  const total = (rows: TrialBalanceRow[]): Cell[] => {
-    let debit = 0, credit = 0;
-    for (const row of rows) {
-      if (row.level !== 1) continue;
-      debit += Math.round(row.debit * 100);
-      credit += Math.round(row.credit * 100);
-      if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) throw new Error("科目汇总表合计超出计算范围。");
-    }
-    return ["合计", debit / 100, credit / 100];
-  };
+  let debit = 0, credit = 0;
+  for (const row of ordered) {
+    if (row.level !== 1) continue;
+    debit += Math.round(row.debit * 100);
+    credit += Math.round(row.credit * 100);
+    if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) throw new Error("科目汇总表合计超出计算范围。");
+  }
   return {
     headers,
     headerRows: [headers.map((label) => ({ label }))],
     rows: [
       ...Array.from({ length: Math.max(leftCells.length, rightCells.length) }, (_, index) => ({
         kind: "account", cells: [...(leftCells[index]?.cells ?? ["", "", ""]), ...(rightCells[index]?.cells ?? ["", "", ""])],
-        unpostedCells: [...(leftCells[index]?.unposted ? [0] : []), ...(rightCells[index]?.unposted ? [3] : [])]
+        unpostedCells: [...(leftCells[index]?.unposted ? [0] : []), ...(rightCells[index]?.unposted ? [3] : [])],
+        detailCells: [...(leftCells[index]?.detail ? [0, 1, 2] : []), ...(rightCells[index]?.detail ? [3, 4, 5] : [])]
       })),
-      { kind: "total", cells: [...total(left), ...total(right)] }
+      { kind: "total", cells: ["合计", `借：${(debit / 100).toFixed(2)}　贷：${(credit / 100).toFixed(2)}`], cellColSpans: { 1: 5 } }
     ]
   };
 }

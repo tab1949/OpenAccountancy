@@ -129,7 +129,7 @@ export function LedgerPage({ kind, cashierJournal, closingReport }: {
         <div className="auth-actions">{(["pdf", "xlsx", "csv"] as const).map((format) =>
           <button key={format} type="button" className="btn" disabled={busy} onClick={() => void exportResult(format)}>导出 {format.toUpperCase()}</button>)}</div>
         {queried?.includeUnposted && <p>本次查询包含未记账凭证。</p>}
-        {!cashierJournal && <p>{closingReport === "account-summary" ? "各栏合计仅统计本栏总账科目；两栏合计相加为全部总账科目的发生额。" : result.account ? `${result.account.code} ${result.account.name}` : queried?.rootsOnly ? "仅总账科目" : "全部科目（合计仅统计总账科目）"}</p>}
+        {!cashierJournal && <p>{closingReport === "account-summary" ? "合计仅统计全部总账科目的发生额。" : result.account ? `${result.account.code} ${result.account.name}` : queried?.rootsOnly ? "仅总账科目" : "全部科目（合计仅统计总账科目）"}</p>}
         <div className="voucher-result-scroll"><table className={`voucher-result-table ledger-table${result.kind === "trial-balance" ? " ledger-trial-balance-table" : ""}`}>
           <LedgerTableHeader rows={table.headerRows} />
           <LedgerTableBody table={table} kind={result.kind} />

@@ -12,7 +12,7 @@ function description(query: LedgerQuery, result: LedgerResult): string {
   const period = (year: number, number: number): string => `${String(year).padStart(4, "0")}年${String(number).padStart(2, "0")}期`;
   const range = query.closingReport ? period(query.from.year, query.from.periodNo) :
     `${period(query.from.year, query.from.periodNo)} - ${period(query.to.year, query.to.periodNo)}`;
-  return `${range}${!query.cashierJournal && result.account ? `　${result.account.code} ${result.account.name}` : ""}${query.includeUnposted ? "　包含未记账凭证" : ""}${query.closingReport === "account-summary" ? "　各栏合计仅统计本栏总账科目" : ""}`;
+  return `${range}${!query.cashierJournal && result.account ? `　${result.account.code} ${result.account.name}` : ""}${query.includeUnposted ? "　包含未记账凭证" : ""}${query.closingReport === "account-summary" ? "　合计仅统计全部总账科目的发生额" : ""}`;
 }
 
 function csvCell(value: string | number): string {
@@ -71,6 +71,11 @@ export async function exportLedger(query: LedgerQuery, result: LedgerResult, for
         if (typeof cell.value === "number") cell.numFmt = result.kind === "trial-balance" ? '0.00;-0.00;;@' : "0.00";
       });
       for (const index of row.unpostedCells ?? []) excelRow.getCell(index + 1).font = { color: { argb: "FFC00000" } };
+      for (const index of row.detailCells ?? []) excelRow.getCell(index + 1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8E8E8" } };
+      for (const [index, span] of Object.entries(row.cellColSpans ?? {})) {
+        const column = Number(index) + 1;
+        sheet.mergeCells(excelRow.number, column, excelRow.number, column + span - 1);
+      }
     }
     sheet.columns.forEach((column) => { column.width = 18; });
     await workbook.xlsx.writeFile(destination);
@@ -79,9 +84,12 @@ export async function exportLedger(query: LedgerQuery, result: LedgerResult, for
     const markup = `<!doctype html><html><head><meta charset="utf-8"><style>
       body{font-family:"Microsoft YaHei",sans-serif;font-size:10px} h1{font-size:18px} table{width:100%;border-collapse:collapse}
       th,td{border:1px solid #777;padding:4px;text-align:left;overflow-wrap:anywhere;white-space:pre-wrap} .period{background:#fce8e8}.year{background:#e7f1ff}
-      .unposted{color:#c00000} thead{display:table-header-group} tr{break-inside:avoid}
+      .unposted{color:#c00000} .detail{background:#e8e8e8} thead{display:table-header-group} tr{break-inside:avoid}
       </style></head><body><h1>${html(title)}</h1><p>${html(subtitle)}</p><table><thead>${table.headerRows.map((row) => `<tr>${row.map((cell) => `<th${cell.colSpan ? ` colspan="${cell.colSpan}"` : ""}${cell.rowSpan ? ` rowspan="${cell.rowSpan}"` : ""}>${html(cell.label)}</th>`).join("")}</tr>`).join("")}</thead>
-      <tbody>${table.rows.map((row) => `<tr class="${html(row.kind)}">${row.cells.map((cell, index) => `<td${row.unpostedCells?.includes(index) ? ' class="unposted"' : ""}>${renderCell(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
+      <tbody>${table.rows.map((row) => `<tr class="${html(row.kind)}">${row.cells.map((cell, index) => {
+        const classes = [row.unpostedCells?.includes(index) && "unposted", row.detailCells?.includes(index) && "detail"].filter(Boolean).join(" ");
+        return `<td${classes ? ` class="${classes}"` : ""}${row.cellColSpans?.[index] ? ` colspan="${row.cellColSpans[index]}"` : ""}>${renderCell(cell)}</td>`;
+      }).join("")}</tr>`).join("")}</tbody></table></body></html>`;
     const window = new BrowserWindow({ show: false, webPreferences: { javascript: false, contextIsolation: true, sandbox: true } });
     try {
       await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(markup)}`);

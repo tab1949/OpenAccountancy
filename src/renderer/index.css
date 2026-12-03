@@ -202,6 +202,10 @@ a:hover {
 	color: #c00000;
 }
 
+.ledger-table td.ledger-detail {
+	background: #e8e8e8;
+}
+
 .ledger-trial-balance-table thead th {
 	position: static;
 	text-align: center;

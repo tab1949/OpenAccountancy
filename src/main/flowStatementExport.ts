@@ -58,7 +58,7 @@ export async function exportFlowStatement(report: FlowStatementReport, company: 
     const markup = `<!doctype html><html><head><meta charset="utf-8"><style>
       body{font-family:"Microsoft YaHei",sans-serif;font-size:10px}h1{text-align:center;font-size:18px}
       table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #444;padding:3px;overflow-wrap:anywhere}
-      td:nth-child(1){text-align:center}td:nth-child(3),td:nth-child(4){text-align:right}
+      td:nth-child(1),td:nth-child(3),td:nth-child(4){text-align:right}
       thead{display:table-header-group}tr{break-inside:avoid}
       </style></head><body><h1>${html(template.title)}</h1><p>${html(subtitle)}</p>
       <table><colgroup><col style="width:7%"><col style="width:53%"><col style="width:20%"><col style="width:20%"></colgroup>
@@ -66,7 +66,7 @@ export async function exportFlowStatement(report: FlowStatementReport, company: 
       <tbody>${rows.map((row) => `<tr>${row.map((value) => `<td>${html(String(value))}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
     const window = new BrowserWindow({ show: false, webPreferences: { javascript: false, contextIsolation: true, sandbox: true } });
     try { await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(markup)}`);
-      await fs.writeFile(path, await window.webContents.printToPDF({ printBackground: true })); }
+      await fs.writeFile(path, await window.webContents.printToPDF({ printBackground: true, pageSize: "A4", landscape: false })); }
     finally { window.destroy(); }
   }
   return { ok: true, message: `已导出至 ${path}` };

@@ -14,6 +14,30 @@ body {
 	user-select: none;
 }
 
+table.resizable-table {
+	table-layout: fixed;
+	min-width: 0 !important;
+	max-width: none;
+}
+
+table.table-measuring {
+	position: fixed;
+	left: -100000px;
+	top: 0;
+	visibility: hidden;
+	width: max-content !important;
+	min-width: 0 !important;
+	max-width: none !important;
+	table-layout: auto !important;
+}
+
+table.table-measuring th,
+table.table-measuring td {
+	width: auto !important;
+	min-width: 0 !important;
+	white-space: pre !important;
+}
+
 a {
 	color: #0b5fff;
 	text-decoration: none;
@@ -1653,6 +1677,11 @@ a:hover {
 .carry-table th:first-child {
 	width: 52px;
 	text-align: center;
+}
+
+table.resizable-table :is(td, th).table-number,
+table.resizable-table .table-number input {
+	text-align: right;
 }
 
 .carry-total-row {

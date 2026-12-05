@@ -23,11 +23,33 @@ test("trial balance renders two grouped header rows and no uppercase total", asy
     assert.deepEqual(table.headerRows[0].slice(3).map((cell) => cell.label), ["期初余额", "本期发生额", "期末余额"]);
     assert.deepEqual(table.headers.slice(3), ["期初余额借方", "期初余额贷方", "本期发生额借方", "本期发生额贷方", "期末余额借方", "期末余额贷方"]);
     const body = renderToStaticMarkup(React.createElement(LedgerTableBody, { table, kind: "trial-balance" }));
-    assert.match(body, /<td>库存现金<\/td><td>1\.00<\/td><td><\/td><td>3\.00<\/td><td>4\.00<\/td><td>5\.00<\/td><td><\/td>/);
-    assert.match(body, /<td>合计<\/td><td><\/td><td><\/td><td>1\.00<\/td><td><\/td><td>3\.00<\/td><td>4\.00<\/td><td>5\.00<\/td><td><\/td>/);
+    assert.match(body, /<td>库存现金<\/td><td class="table-number">1\.00<\/td><td class="table-number"><\/td><td class="table-number">3\.00<\/td><td class="table-number">4\.00<\/td><td class="table-number">5\.00<\/td><td class="table-number"><\/td>/);
+    assert.match(body, /<td>合计<\/td><td><\/td><td><\/td><td class="table-number">1\.00<\/td><td class="table-number"><\/td><td class="table-number">3\.00<\/td><td class="table-number">4\.00<\/td><td class="table-number">5\.00<\/td><td class="table-number"><\/td>/);
+    const balances = [
+      { code: "1001", name: "库存现金", level: 1, openingDebit: 1, openingCredit: 0, debit: 3, credit: 4, closingDebit: 5, closingCredit: 0 },
+      { code: "100101", name: "备用金", level: 2, openingDebit: 1, openingCredit: 0, debit: 3, credit: 4, closingDebit: 5, closingCredit: 0, unposted: true },
+      { code: "10010101", name: "明细", level: 3, openingDebit: 0, openingCredit: 0, debit: 0, credit: 0, closingDebit: 0, closingCredit: 0 }
+    ];
+    for (const closingReport of [false, true]) {
+      const detailed = ledgerTable({ kind: "trial-balance", rows: [], balances }, undefined, closingReport);
+      assert.equal(detailed.rows[0].detailCells, undefined);
+      assert.deepEqual(detailed.rows[1].detailCells, [1, 2, 3, 4, 5, 6, 7, 8]);
+      assert.deepEqual(detailed.rows[2].detailCells, [1, 2, 3, 4, 5, 6, 7, 8]);
+      assert.equal(detailed.rows.at(-1).detailCells, undefined);
+      const rows = renderToStaticMarkup(React.createElement(LedgerTableBody, { table: detailed, kind: "trial-balance" })).match(/<tr.*?<\/tr>/g);
+      assert.doesNotMatch(rows[0], /ledger-detail/);
+      assert.match(rows[1], /^<tr[^>]*><td class="table-number">2 未记账<\/td>/);
+      assert.equal((rows[1].match(/ledger-detail/g) || []).length, 8);
+      assert.match(rows[1], /class="table-number ledger-detail">3\.00<\/td>/);
+      if (closingReport) assert.match(rows[1], /class="ledger-unposted ledger-detail">  备用金（含未记账凭证）<\/td>/);
+      assert.doesNotMatch(rows.at(-1), /ledger-detail/);
+    }
     const other = ledgerTable({ kind: "general", rows: [{ kind: "opening", date: "", summary: "期初余额", debit: 0, credit: 0, direction: "平", balance: 0 }], balances: [] });
     const otherBody = renderToStaticMarkup(React.createElement(LedgerTableBody, { table: other, kind: "general" }));
-    assert.match(otherBody, /<td>期初余额<\/td><td>0\.00<\/td><td>0\.00<\/td><td>平<\/td><td>0\.00<\/td>/);
+    assert.match(otherBody, /<td>期初余额<\/td><td class="table-number">0\.00<\/td><td class="table-number">0\.00<\/td><td>平<\/td><td class="table-number">0\.00<\/td>/);
+    const journal = ledgerTable({ kind: "journal", rows: [{ kind: "entry", date: "2024-01-01", voucherNo: "0001", summary: "摘要", debit: 12, credit: 0, direction: "借", balance: 12 }], balances: [] });
+    const journalBody = renderToStaticMarkup(React.createElement(LedgerTableBody, { table: journal, kind: "journal" }));
+    assert.match(journalBody, /<td>2024-01-01<\/td><td class="table-number">0001<\/td><td>摘要<\/td><td class="table-number">12\.00<\/td>/);
     const summary = accountSummaryTable({ kind: "trial-balance", rows: [], balances: [
       { code: "1001", name: "库存现金", category: "资产", level: 1, debit: 1, credit: 0 },
       { code: "100101", name: "备用金", category: "资产", level: 2, debit: 1, credit: 0, unpostedMovement: true },
@@ -35,9 +57,9 @@ test("trial balance renders two grouped header rows and no uppercase total", asy
     ] });
     const summaryBody = renderToStaticMarkup(React.createElement(LedgerTableBody, { table: summary, kind: "trial-balance" }));
     assert.match(summaryBody, /<td>1\.资产类<\/td><td><\/td><td><\/td><td>2\.负债类<\/td>/);
-    assert.match(summaryBody, /<td>1001 库存现金<\/td><td>1\.00<\/td><td><\/td><td>2202 应付账款<\/td>/);
-    assert.match(summaryBody, /<td class="ledger-unposted ledger-detail">  100101   备用金（含未记账凭证）<\/td><td class="ledger-detail">1\.00<\/td><td class="ledger-detail"><\/td><td><\/td>/);
-    assert.match(summaryBody, /<td>合计<\/td><td colSpan="5">借：1\.00　贷：1\.00<\/td>/);
+    assert.match(summaryBody, /<td>1001 库存现金<\/td><td class="table-number">1\.00<\/td><td class="table-number"><\/td><td>2202 应付账款<\/td>/);
+    assert.match(summaryBody, /<td class="ledger-unposted ledger-detail">  100101   备用金（含未记账凭证）<\/td><td class="table-number ledger-detail">1\.00<\/td><td class="table-number ledger-detail"><\/td><td><\/td>/);
+    assert.match(summaryBody, /<td>合计<\/td><td colSpan="5" class="table-number">借：1\.00　贷：1\.00<\/td>/);
   } finally {
     await server.close();
   }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { JSX } from "react";
 import type { VoucherExportOptions, VoucherRecord, VoucherSearchPayload } from "@common/contracts";
 import { useCurrentAccountingPeriod } from "../../CurrentAccountingPeriodContext";
@@ -361,7 +362,7 @@ export function VoucherQueryPage(): JSX.Element {
       <div className="panel voucher-results-panel">
         <div className="voucher-results-heading"><h2>查询结果</h2><span>{records.length} 张</span></div>
         <div className="voucher-result-scroll">
-          <table className="voucher-result-table">
+          <ResizableTable className="voucher-result-table">
             <thead>
               <tr>
                 <th><label><input type="checkbox" aria-label="全选凭证" checked={allChecked} disabled={deleting || moving}
@@ -392,7 +393,7 @@ export function VoucherQueryPage(): JSX.Element {
                       <button type="button" aria-label={`下移 ${record.voucherDate} 第 ${record.voucherNo} 号凭证`} title="仅在按日期或凭证号排序时调整同月未记账且未结账的相邻凭证" disabled={!canMove(record, sortedRecords[index + 1])} onClick={() => void moveVoucher(record, sortedRecords[index + 1])}>↓</button>
                     </span></td>
                   <td>{record.voucherDate}</td>
-                  <td>{record.voucherNo}</td>
+                  <td className="table-number">{record.voucherNo}</td>
                   <td>{record.lines.find((line) => line.lineNo === 1)?.summary ?? ""}</td>
                   <td className="voucher-result-amount">{amountText(record.amount)}</td>
                   <td>{record.status === "posted" ? "已记账" : "未记账"}</td>
@@ -400,7 +401,7 @@ export function VoucherQueryPage(): JSX.Element {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ResizableTable>
         </div>
       </div>
 
@@ -435,15 +436,15 @@ export function VoucherQueryPage(): JSX.Element {
               <span>{selected.status === "posted" ? "已记账" : "未记账"}</span>
             </header>
             <div className="voucher-table-scroll">
-              <table className="voucher-entry-table voucher-readonly-table">
+              <ResizableTable className="voucher-entry-table voucher-readonly-table">
                 <thead><tr><th>行</th><th>摘要</th><th>总账科目</th><th>明细科目</th><th>借方发生额</th><th>贷方发生额</th></tr></thead>
                 <tbody>
                   {selected.lines.filter((line) => line.summary || line.accountCode || line.debit || line.credit).map((line) => (
-                    <tr key={line.lineNo}><td>{line.lineNo}</td><td>{line.summary}</td><td>{line.accountCode} {line.accountName}</td><td>{line.detail}</td><td>{line.debit ? amountText(line.debit) : ""}</td><td>{line.credit ? amountText(line.credit) : ""}</td></tr>
+                    <tr key={line.lineNo}><td className="table-number">{line.lineNo}</td><td>{line.summary}</td><td>{line.accountCode} {line.accountName}</td><td>{line.detail}</td><td className="table-number">{line.debit ? amountText(line.debit) : ""}</td><td className="table-number">{line.credit ? amountText(line.credit) : ""}</td></tr>
                   ))}
                 </tbody>
-                <tfoot><tr><th colSpan={4}>合计</th><th>{amountText(selected.amount)}</th><th>{amountText(selected.amount)}</th></tr></tfoot>
-              </table>
+                <tfoot><tr><th colSpan={4}>合计</th><th className="table-number">{amountText(selected.amount)}</th><th className="table-number">{amountText(selected.amount)}</th></tr></tfoot>
+              </ResizableTable>
             </div>
             {selected.attachments.length ? <ul className="voucher-attachment-list">{selected.attachments.map((file) => <li key={file.filePath}>{file.fileName}</li>)}</ul> : null}
             {message ? <p className="auth-hint">{message}</p> : null}

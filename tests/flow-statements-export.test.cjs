@@ -10,12 +10,12 @@ const { flowStatementTemplates } = require("../dist/electron/common/flowStatemen
 test("draft and final statements export correct headers, numbers, and amounts", async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "flow-report-"));
   const original = Module._load;
-  let destination = "", html = "";
+  let destination = "", html = "", pdfOptions;
   Module._load = function (request, parent, isMain) {
     if (request === "electron") return {
       dialog: { showSaveDialog: async () => ({ canceled: false, filePath: destination }) },
       BrowserWindow: class {
-        constructor() { this.webContents = { printToPDF: async () => Buffer.from("%PDF-test") }; }
+        constructor() { this.webContents = { printToPDF: async (options) => { pdfOptions = options; return Buffer.from("%PDF-test"); } }; }
         async loadURL(url) { html = decodeURIComponent(url); }
         destroy() {}
       }
@@ -53,8 +53,10 @@ test("draft and final statements export correct headers, numbers, and amounts", 
       destination = path.join(directory, `${kind}-${standard}-${status}.pdf`);
       await exportFlowStatement(report, "<公司>", "CNY", "2026-01-31", "pdf");
       assert.equal(fs.readFileSync(destination, "utf8"), "%PDF-test");
+      assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: false });
       assert.ok(html.includes(`&lt;自定义&gt;`));
       assert.ok(html.includes(`<th>${template.columns[0]}</th>`));
+      assert.match(html, /td:nth-child\(1\),td:nth-child\(3\),td:nth-child\(4\)\{text-align:right\}/);
       if (kind === "income") {
         assert.ok(html.includes("<tr><td></td><td>一、营业收入</td><td>1.25</td><td>1.25</td></tr>"));
         assert.ok(html.includes("<tr><td>1</td><td>减：营业成本</td>"));

@@ -19,7 +19,7 @@ test("balance sheet initially shows an empty numbered table without edit control
     assert.doesNotMatch(html, /年初余额取上年末已入库报表；账套启用前余额为零。/);
     assert.match(html, /<th>行次<\/th><th>资产<\/th><th>期末余额<\/th><th>上年年末余额<\/th><th>行次<\/th><th>负债和所有者权益（或股东权益）<\/th>/);
     assert.match(html, /<td><\/td><td>流动资产：<\/td><td><\/td><td><\/td>/);
-    assert.match(html, /<td>1<\/td><td>货币资金<\/td><td><\/td><td><\/td><td>\d+<\/td><td>短期借款<\/td>/);
+    assert.match(html, /<td class="table-number">1<\/td><td>货币资金<\/td><td class="table-number"><\/td><td class="table-number"><\/td><td class="table-number">\d+<\/td><td>短期借款<\/td>/);
     assert.doesNotMatch(html, />填列表格<\/button>|>编辑<\/button>|>入库<\/button>|<input/);
   } finally { await server.close(); }
 });

@@ -15,6 +15,13 @@ export interface LedgerTable {
   rows: Array<{ kind: string; cells: Cell[]; unpostedCells?: number[]; detailCells?: number[]; cellColSpans?: Record<number, number> }>;
 }
 
+export function isNumericLedgerCell(table: LedgerTable, row: LedgerTable["rows"][number], index: number): boolean {
+  return typeof row.cells[index] === "number" ||
+    (index === 0 && table.headers[0] === "序号" && row.kind !== "total") ||
+    table.headers[index] === "凭证号" ||
+    (row.kind === "total" && Boolean(row.cellColSpans?.[index]));
+}
+
 export function formatLedgerCell(value: Cell, kind: LedgerKind): string {
   if (typeof value !== "number") return value;
   return kind === "trial-balance" && value === 0 ? "" : value.toFixed(2);
@@ -106,7 +113,7 @@ export function ledgerTable(result: LedgerResult, indentStyle = DEFAULT_ACCOUNT_
       ["借方", "贷方", "借方", "贷方", "借方", "贷方"].map((label) => ({ label }))
     ],
     rows: [
-      ...result.balances.map((row, index) => ({ kind: "account", cells: [`${index + 1}${row.unposted ? " 未记账" : ""}`, indentAccount(row.code, row.level, indentStyle), `${indentAccount(row.name, row.level, indentStyle)}${closingReport && row.unposted ? "（含未记账凭证）" : ""}`, ...keys.map((key) => row[key])], ...(closingReport && row.unposted ? { unpostedCells: [1, 2] } : {}) })),
+      ...result.balances.map((row, index) => ({ kind: "account", cells: [`${index + 1}${row.unposted ? " 未记账" : ""}`, indentAccount(row.code, row.level, indentStyle), `${indentAccount(row.name, row.level, indentStyle)}${closingReport && row.unposted ? "（含未记账凭证）" : ""}`, ...keys.map((key) => row[key])], ...(closingReport && row.unposted ? { unpostedCells: [1, 2] } : {}), ...(row.level > 1 ? { detailCells: [1, 2, 3, 4, 5, 6, 7, 8] } : {}) })),
       { kind: "total", cells: [roots.some((row) => row.unposted) ? "合计 未记账" : "合计", "", "", ...totals] }
     ]
   };

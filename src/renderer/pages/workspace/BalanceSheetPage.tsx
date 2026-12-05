@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
 import {
@@ -158,11 +159,11 @@ export function BalanceSheetPage(): ReactElement {
       ...[2, 3].map((index) => <td key={`${side}-${index}`} />)];
     const manual = report?.manual.includes(entry.id) ?? false;
     return [
-      <td key={`${side}-line`}>{entry.line}</td>, <td key={`${side}-label`}>{entry.label}</td>,
+      <td key={`${side}-line`} className="table-number">{entry.line}</td>, <td key={`${side}-label`}>{entry.label}</td>,
       ...(["current", "prior"] as const).map((column) => {
         const value = report?.data[column][entry.id] ?? "";
         const requiresInput = Boolean(report && (column === "current" ? manual : value === ""));
-        return <td key={`${side}-${column}`} className={requiresInput ? "balance-sheet-manual" : undefined}>
+        return <td key={`${side}-${column}`} className={`table-number${requiresInput ? " balance-sheet-manual" : ""}`}>
           {editing && report?.status === "draft"
             ? <input aria-label={`${entry.label} ${column === "current" ? "期末余额" : template.priorLabel}`}
                 value={value} inputMode="decimal" onChange={(event) => change(column, entry, event.target.value)} />
@@ -201,10 +202,10 @@ export function BalanceSheetPage(): ReactElement {
           onChange={(event) => save({ ...report, data: { ...report.data, number: event.target.value } })} />
       : report?.data.number ?? template.title}</label>
       {"　"}编制单位：{settings?.identity.companyName ?? ""}　日期：{settings?.periods.items.find((item) => periodKey(item) === period)?.endDate ?? ""}</p>
-    <div className="voucher-result-scroll"><table className="voucher-result-table balance-sheet-table">
+    <div className="voucher-result-scroll"><ResizableTable className="voucher-result-table balance-sheet-table">
       <thead><tr>{["行次", "资产", "期末余额", template.priorLabel, "行次", "负债和所有者权益（或股东权益）", "期末余额", template.priorLabel]
         .map((label, index) => <th key={`${label}-${index}`}>{label}</th>)}</tr></thead>
       <tbody>{balanceSheetRows(standard).map(({ asset, liability }, index) => <tr key={index}>{cells(asset, "asset")}{cells(liability, "liability")}</tr>)}</tbody>
-    </table></div>
+    </ResizableTable></div>
   </section>;
 }

@@ -95,6 +95,9 @@ test("exports selected vouchers as a list, A5 worksheets and A5 PDF pages", asyn
     assert.match(bodies[1].match(/<tr>[\s\S]*?<\/tr>/g)[2], /（以下空白）/);
     assert.match(markup, /@page \{ size: A5 landscape/);
     assert.match(markup, /break-after: page/);
+    assert.match(markup, /\.number \{ text-align: right; \}/);
+    assert.match(markup, /<td class="number">12\.34<\/td>/);
+    assert.match(markup, /<tfoot><tr>.*?<td class="number">12\.34<\/td><td class="number">12\.34<\/td>/);
 
     const negative = record(3, 9, [line(1, "冲销", -10.125, 0), line(2, "冲销", 0, -10.125)]);
     destination = path.join(directory, "negative.xlsx");

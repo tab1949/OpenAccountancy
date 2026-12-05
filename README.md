@@ -8,6 +8,11 @@ This project is designed to simplify the accounting workflow in Mainland China.
 ## 1. Main Functions 主要功能
 Bookkeeping, Report Forms, and Taxation Affairs.  
 记账，报表，及税务。
+
+界面及导出 PDF 表格的数值靠右对齐。界面表格列宽默认为内容宽度，可拖动表头分隔线调整；窗口变窄时通过横向滚动查看，列宽不会随窗口缩放，界面列宽不影响导出样式。
+资产负债表、利润表、现金流量表和各类试算、科目汇总及余额表的 PDF 使用 A4 纵向；总账、明细账和日记账使用 A4 横向。
+试算平衡表和科目余额表显示明细科目时，界面和 PDF 的明细科目及金额单元格使用与科目汇总表相同的灰色背景。
+
 ### 1.1 Bookkeeping 记账
 #### 1.1.1 Regular Business 常规业务  
 |Business|业务|

@@ -10,12 +10,12 @@ const { balanceSheetTemplates } = require("../dist/electron/common/balanceSheet.
 test("draft and final statements export numbered rows and amounts in XLSX and PDF", async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "balance-sheet-export-"));
   const original = Module._load;
-  let destination = "", html = "", destroyed = false;
+  let destination = "", html = "", destroyed = false, pdfOptions;
   Module._load = function (request, parent, isMain) {
     if (request === "electron") return {
       dialog: { showSaveDialog: async () => ({ canceled: false, filePath: destination }) },
       BrowserWindow: class {
-        constructor() { this.webContents = { printToPDF: async () => Buffer.from("%PDF-test") }; }
+        constructor() { this.webContents = { printToPDF: async (options) => { pdfOptions = options; return Buffer.from("%PDF-test"); } }; }
         async loadURL(url) { html = decodeURIComponent(url); }
         destroy() { destroyed = true; }
       }
@@ -49,8 +49,10 @@ test("draft and final statements export numbered rows and amounts in XLSX and PD
       destination = path.join(directory, `${standard}-${status}.pdf`);
       assert.equal((await exportBalanceSheet(report, "<公司>", "CNY", "2026-01-31", "pdf")).ok, true);
       assert.equal(fs.readFileSync(destination, "utf8"), "%PDF-test");
+      assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: false });
       assert.match(html, /&lt;公司&gt;/);
       assert.match(html, /自定义 &lt;01&gt;/);
+      assert.match(html, /td:nth-child\(1\),td:nth-child\(3\),td:nth-child\(4\),td:nth-child\(5\),td:nth-child\(7\),td:nth-child\(8\)\{text-align:right\}/);
       assert.match(html, /<th>行次<\/th><th>资产<\/th><th>期末余额<\/th>.*?<th>行次<\/th><th>负债和所有者权益（或股东权益）<\/th>/);
       assert.match(html, /<td><\/td><td>流动资产：<\/td><td><\/td><td><\/td>/);
       assert.match(html, /<td>1<\/td><td>货币资金<\/td><td>12.34<\/td><td>12.34<\/td><td>\d+<\/td><td>短期借款<\/td>/);

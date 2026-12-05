@@ -11,12 +11,13 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
   const original = Module._load;
   let destination = "";
   let pdfHtml = "";
+  let pdfOptions;
   let destroyed = false;
   Module._load = function (request, parent, isMain) {
     if (request === "electron") return {
       dialog: { showSaveDialog: async () => ({ canceled: false, filePath: destination }) },
       BrowserWindow: class {
-        constructor() { this.webContents = { printToPDF: async () => Buffer.from("%PDF-test") }; }
+        constructor() { this.webContents = { printToPDF: async (options) => { pdfOptions = options; return Buffer.from("%PDF-test"); } }; }
         async loadURL(url) { pdfHtml = decodeURIComponent(url); }
         destroy() { destroyed = true; }
       }
@@ -49,8 +50,11 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
     destination = path.join(directory, "ledger.pdf");
     assert.equal((await exportLedger(query, result, "pdf")).ok, true);
     assert.equal(fs.readFileSync(destination, "utf8"), "%PDF-test");
+    assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: true });
     assert.match(pdfHtml, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-    assert.match(pdfHtml, /<td>1 含未记账凭证: #1 #3<\/td>/);
+    assert.match(pdfHtml, /td\.number\{text-align:right\}/);
+    assert.match(pdfHtml, /<td class="number">1 含未记账凭证: #1 #3<\/td>/);
+    assert.match(pdfHtml, /<td>2026-01<\/td><td>&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/td><td class="number">12\.34<\/td><td class="number">0\.00<\/td><td>借<\/td><td class="number">12\.34<\/td>/);
     assert.equal(destroyed, true);
 
     for (const [cashierJournal, code, name, title] of [
@@ -59,7 +63,7 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
     ]) {
       const cashierQuery = { ...query, kind: "journal", accountCode: code, cashierJournal };
       const cashierResult = { ...result, kind: "journal", account: { code, name },
-        rows: result.rows.map((row) => ({ ...row, voucherNo: "" })) };
+        rows: result.rows.map((row) => ({ ...row, voucherNo: "0007" })) };
       destination = path.join(directory, `${cashierJournal}.csv`);
       await exportLedger(cashierQuery, cashierResult, "csv");
       const cashierCsv = fs.readFileSync(destination, "utf8");
@@ -77,10 +81,18 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
       assert.ok(!cashierSheet.getCell("A2").value.includes(name));
       destination = path.join(directory, `${cashierJournal}.pdf`);
       await exportLedger(cashierQuery, cashierResult, "pdf");
+      assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: true });
       assert.ok(pdfHtml.includes(`<h1>${title}</h1>`));
+      assert.match(pdfHtml, /<td class="number">0007<\/td>/);
       const pdfSubtitle = pdfHtml.match(/<p>(.*?)<\/p>/)[1];
       assert.ok(!pdfSubtitle.includes(code));
       assert.ok(!pdfSubtitle.includes(name));
+    }
+
+    for (const kind of ["subsidiary", "journal"]) {
+      destination = path.join(directory, `${kind}.pdf`);
+      await exportLedger({ ...query, kind }, { ...result, kind, rows: result.rows.map((row) => ({ ...row, voucherNo: "0007" })) }, "pdf");
+      assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: true });
     }
 
     const trialQuery = { ...query, kind: "trial-balance", includeUnposted: false };
@@ -110,6 +122,9 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
     assert.equal(trialSheet.getCell("D5").value, 1);
     assert.equal(trialSheet.getCell("B6").value, "  100101");
     assert.equal(trialSheet.getCell("C6").value, "  备用金");
+    for (const cell of ["B6", "C6", "D6", "E6", "F6", "G6", "H6", "I6"]) {
+      assert.notEqual(trialSheet.getCell(cell).fill?.fgColor?.argb, "FFE8E8E8");
+    }
     assert.equal(trialSheet.getCell("I7").value, 0);
     assert.equal(trialSheet.getCell("E5").value, 0);
     assert.equal(trialSheet.getCell("E5").numFmt, "0.00;-0.00;;@");
@@ -120,14 +135,16 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
 
     destination = path.join(directory, "trial.pdf");
     assert.equal((await exportLedger(trialQuery, trial, "pdf")).ok, true);
+    assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: false });
     assert.match(pdfHtml, /<th rowspan="2">序号<\/th>/);
     for (const label of ["期初余额", "本期发生额", "期末余额"]) assert.ok(pdfHtml.includes(`<th colspan="2">${label}</th>`));
     assert.match(pdfHtml, /<tr><th>借方<\/th><th>贷方<\/th><th>借方<\/th><th>贷方<\/th><th>借方<\/th><th>贷方<\/th><\/tr>/);
-    assert.match(pdfHtml, /<td>库存现金<\/td><td>1\.00<\/td><td><\/td><td>3\.00<\/td><td>4\.00<\/td><td>5\.00<\/td><td><\/td>/);
+    assert.match(pdfHtml, /<td>库存现金<\/td><td class="number">1\.00<\/td><td class="number"><\/td><td class="number">3\.00<\/td><td class="number">4\.00<\/td><td class="number">5\.00<\/td><td class="number"><\/td>/);
     assert.match(pdfHtml, /white-space:pre-wrap/);
-    assert.match(pdfHtml, /<td>  100101<\/td><td>  备用金<\/td>/);
+    assert.match(pdfHtml, /<td class="detail">  100101<\/td><td class="detail">  备用金<\/td>/);
+    assert.match(pdfHtml, /<td class="detail">  备用金<\/td><td class="detail number">1\.00<\/td><td class="detail number"><\/td><td class="detail number">3\.00<\/td><td class="detail number">4\.00<\/td><td class="detail number">5\.00<\/td><td class="detail number"><\/td>/);
     assert.match(trialCsv, /"  100101","  备用金"/);
-    assert.match(pdfHtml, /<td>合计<\/td><td><\/td><td><\/td><td>1\.00<\/td><td><\/td><td>3\.00<\/td><td>4\.00<\/td><td>5\.00<\/td><td><\/td>/);
+    assert.match(pdfHtml, /<td>合计<\/td><td><\/td><td><\/td><td class="number">1\.00<\/td><td class="number"><\/td><td class="number">3\.00<\/td><td class="number">4\.00<\/td><td class="number">5\.00<\/td><td class="number"><\/td>/);
     assert.doesNotMatch(pdfHtml, /大写/);
 
     const closingQuery = { ...trialQuery, closingReport: "trial-balance" };
@@ -148,6 +165,9 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
     assert.equal(closingSheet.getCell("E5").numFmt, "0.00;-0.00;;@");
     destination = path.join(directory, "closing.pdf");
     assert.equal((await exportLedger(closingQuery, trial, "pdf")).ok, true);
+    assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: false });
+    assert.match(pdfHtml, /\.detail\{background:#e8e8e8\}/);
+    assert.match(pdfHtml, /<td class="number">2<\/td><td class="detail">  100101<\/td><td class="detail">  备用金<\/td>/);
     assert.match(pdfHtml, /<h1>试算平衡表<\/h1><p>2026年01期<\/p>/);
     for (const label of ["期初余额", "本期发生额", "期末余额"]) assert.ok(pdfHtml.includes(`<th colspan="2">${label}</th>`));
 
@@ -166,6 +186,8 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
     assert.deepEqual(["D3", "F3", "H3"].map((cell) => closingBalanceSheet.getCell(cell).value), ["期初余额", "本期发生额", "期末余额"]);
     destination = path.join(directory, "closing-balance.pdf");
     assert.equal((await exportLedger(closingBalanceQuery, trial, "pdf")).ok, true);
+    assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: false });
+    assert.match(pdfHtml, /<td class="number">2<\/td><td class="detail">  100101<\/td><td class="detail">  备用金<\/td>/);
     for (const label of ["期初余额", "本期发生额", "期末余额"]) assert.ok(pdfHtml.includes(`<th colspan="2">${label}</th>`));
 
     const summaryQuery = { ...trialQuery, closingReport: "account-summary" };
@@ -199,12 +221,13 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
     assert.match(summarySheet.getCell("A2").value, /合计仅统计全部总账科目的发生额/);
     destination = path.join(directory, "summary.pdf");
     assert.equal((await exportLedger(summaryQuery, summaryResult, "pdf")).ok, true);
+    assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: false });
     assert.match(pdfHtml, /<h1>科目汇总表<\/h1>/);
     assert.match(pdfHtml, /<tr><th>科目名称<\/th><th>借方发生额<\/th><th>贷方发生额<\/th><th>科目名称<\/th><th>借方发生额<\/th><th>贷方发生额<\/th><\/tr>/);
     assert.match(pdfHtml, /<td>1\.资产类<\/td><td><\/td><td><\/td><td>2\.负债类<\/td>/);
-    assert.match(pdfHtml, /<td>1001 库存现金<\/td><td>3\.00<\/td><td>4\.00<\/td><td>2202 应付账款<\/td>/);
-    assert.match(pdfHtml, /<td class="detail">  100101   备用金<\/td><td class="detail">3\.00<\/td><td class="detail">4\.00<\/td><td><\/td>/);
-    assert.match(pdfHtml, /<td>合计<\/td><td colspan="5">借：3\.00　贷：12\.00<\/td>/);
+    assert.match(pdfHtml, /<td>1001 库存现金<\/td><td class="number">3\.00<\/td><td class="number">4\.00<\/td><td>2202 应付账款<\/td>/);
+    assert.match(pdfHtml, /<td class="detail">  100101   备用金<\/td><td class="detail number">3\.00<\/td><td class="detail number">4\.00<\/td><td><\/td>/);
+    assert.match(pdfHtml, /<td>合计<\/td><td class="number" colspan="5">借：3\.00　贷：12\.00<\/td>/);
     const rightDetailResult = { ...trial, balances: [
       trial.balances[0],
       { ...trial.balances[0], code: "1002", name: "银行存款" },
@@ -220,7 +243,7 @@ test("exports ledger tables with safe text, numeric amounts and grouped trial ba
     assert.notEqual(rightDetailSheet.getCell("A5").fill?.fgColor?.argb, "FFE8E8E8");
     destination = path.join(directory, "summary-right-detail.pdf");
     await exportLedger(summaryQuery, rightDetailResult, "pdf");
-    assert.match(pdfHtml, /<td>1001 库存现金<\/td><td>3\.00<\/td><td>4\.00<\/td><td class="unposted detail">  100101   备用金（含未记账凭证）<\/td><td class="detail">3\.00<\/td><td class="detail">4\.00<\/td>/);
+    assert.match(pdfHtml, /<td>1001 库存现金<\/td><td class="number">3\.00<\/td><td class="number">4\.00<\/td><td class="unposted detail">  100101   备用金（含未记账凭证）<\/td><td class="detail number">3\.00<\/td><td class="detail number">4\.00<\/td>/);
     for (const format of ["csv", "xlsx", "pdf"]) {
       destination = path.join(directory, `custom-indent.${format}`);
       assert.equal((await exportLedger(summaryQuery, summaryResult, format, undefined, "→")).ok, true);

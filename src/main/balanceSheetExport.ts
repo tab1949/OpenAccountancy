@@ -60,7 +60,7 @@ export async function exportBalanceSheet(
     const markup = `<!doctype html><html><head><meta charset="utf-8"><style>
       body{font-family:"Microsoft YaHei",sans-serif;font-size:9px}h1{text-align:center;font-size:18px}
       table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #444;padding:3px;overflow-wrap:anywhere}
-      td:nth-child(1),td:nth-child(5){text-align:center}td:nth-child(3),td:nth-child(4),td:nth-child(7),td:nth-child(8){text-align:right}
+      td:nth-child(1),td:nth-child(3),td:nth-child(4),td:nth-child(5),td:nth-child(7),td:nth-child(8){text-align:right}
       thead{display:table-header-group}tr{break-inside:avoid}
       </style></head><body><h1>资产负债表</h1><p>${escapeHtml(report.data.number)}　${escapeHtml(subtitle)}</p>
       <table><colgroup><col style="width:4%"><col style="width:22%"><col style="width:12%"><col style="width:12%"><col style="width:4%"><col style="width:22%"><col style="width:12%"><col style="width:12%"></colgroup>
@@ -69,7 +69,7 @@ export async function exportBalanceSheet(
     const window = new BrowserWindow({ show: false, webPreferences: { javascript: false, contextIsolation: true, sandbox: true } });
     try {
       await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(markup)}`);
-      await fs.writeFile(path, await window.webContents.printToPDF({ printBackground: true, landscape: true }));
+      await fs.writeFile(path, await window.webContents.printToPDF({ printBackground: true, pageSize: "A4", landscape: false }));
     } finally { window.destroy(); }
   }
   return { ok: true, message: `已导出至 ${path}` };

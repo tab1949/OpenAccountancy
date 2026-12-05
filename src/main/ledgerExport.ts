@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { BrowserWindow, dialog } from "electron";
 import ExcelJS from "exceljs";
-import { accountSummaryTable, formatLedgerCell, ledgerTable } from "../common/ledgerTable";
+import { accountSummaryTable, formatLedgerCell, isNumericLedgerCell, ledgerTable } from "../common/ledgerTable";
 import { cashierJournals } from "../common/cashierJournal";
 import { DEFAULT_ACCOUNT_INDENT } from "../common/accountIndent";
 import type { LedgerExportFormat, LedgerQuery, LedgerResult, OperationResult } from "../common/contracts";
@@ -71,7 +71,9 @@ export async function exportLedger(query: LedgerQuery, result: LedgerResult, for
         if (typeof cell.value === "number") cell.numFmt = result.kind === "trial-balance" ? '0.00;-0.00;;@' : "0.00";
       });
       for (const index of row.unpostedCells ?? []) excelRow.getCell(index + 1).font = { color: { argb: "FFC00000" } };
-      for (const index of row.detailCells ?? []) excelRow.getCell(index + 1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8E8E8" } };
+      if (query.closingReport === "account-summary") {
+        for (const index of row.detailCells ?? []) excelRow.getCell(index + 1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8E8E8" } };
+      }
       for (const [index, span] of Object.entries(row.cellColSpans ?? {})) {
         const column = Number(index) + 1;
         sheet.mergeCells(excelRow.number, column, excelRow.number, column + span - 1);
@@ -84,16 +86,17 @@ export async function exportLedger(query: LedgerQuery, result: LedgerResult, for
     const markup = `<!doctype html><html><head><meta charset="utf-8"><style>
       body{font-family:"Microsoft YaHei",sans-serif;font-size:10px} h1{font-size:18px} table{width:100%;border-collapse:collapse}
       th,td{border:1px solid #777;padding:4px;text-align:left;overflow-wrap:anywhere;white-space:pre-wrap} .period{background:#fce8e8}.year{background:#e7f1ff}
-      .unposted{color:#c00000} .detail{background:#e8e8e8} thead{display:table-header-group} tr{break-inside:avoid}
+      .unposted{color:#c00000} .detail{background:#e8e8e8} td.number{text-align:right} thead{display:table-header-group} tr{break-inside:avoid}
       </style></head><body><h1>${html(title)}</h1><p>${html(subtitle)}</p><table><thead>${table.headerRows.map((row) => `<tr>${row.map((cell) => `<th${cell.colSpan ? ` colspan="${cell.colSpan}"` : ""}${cell.rowSpan ? ` rowspan="${cell.rowSpan}"` : ""}>${html(cell.label)}</th>`).join("")}</tr>`).join("")}</thead>
       <tbody>${table.rows.map((row) => `<tr class="${html(row.kind)}">${row.cells.map((cell, index) => {
-        const classes = [row.unpostedCells?.includes(index) && "unposted", row.detailCells?.includes(index) && "detail"].filter(Boolean).join(" ");
+        const classes = [row.unpostedCells?.includes(index) && "unposted", row.detailCells?.includes(index) && "detail",
+          isNumericLedgerCell(table, row, index) && "number"].filter(Boolean).join(" ");
         return `<td${classes ? ` class="${classes}"` : ""}${row.cellColSpans?.[index] ? ` colspan="${row.cellColSpans[index]}"` : ""}>${renderCell(cell)}</td>`;
       }).join("")}</tr>`).join("")}</tbody></table></body></html>`;
     const window = new BrowserWindow({ show: false, webPreferences: { javascript: false, contextIsolation: true, sandbox: true } });
     try {
       await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(markup)}`);
-      const pdf = await window.webContents.printToPDF({ printBackground: true, landscape: result.kind === "trial-balance" });
+      const pdf = await window.webContents.printToPDF({ printBackground: true, pageSize: "A4", landscape: result.kind !== "trial-balance" });
       await fs.writeFile(destination, pdf);
     } finally {
       window.destroy();

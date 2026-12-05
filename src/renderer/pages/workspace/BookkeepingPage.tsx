@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { ChartAccount, CurrentAccountingPeriod, UnmappedDetail, VoucherRecord } from "../../../common/contracts";
@@ -197,7 +198,7 @@ export function BookkeepingPage(): ReactElement {
         onCancel={() => setUnmapped(null)} /> : null}
       <div className="panel voucher-results-panel">
         <div className="voucher-result-scroll">
-          <table className="voucher-result-table">
+          <ResizableTable className="voucher-result-table">
             <thead>
               <tr>
                 <th><input type="checkbox" aria-label="全选待记账凭证" disabled={loading || posting || unposting || Boolean(unmapped)} checked={vouchers.length > 0 && selectedIds.length === vouchers.length} onChange={toggleAll} /></th>
@@ -214,17 +215,17 @@ export function BookkeepingPage(): ReactElement {
                 <tr key={voucher.voucherId}>
                   <td><input type="checkbox" aria-label={`选择凭证 ${voucher.voucherNo}`} disabled={loading || posting || unposting || Boolean(unmapped)} checked={selectedIds.includes(voucher.voucherId)} onChange={() => toggle(voucher.voucherId)} /></td>
                   <td>{voucher.voucherDate}</td>
-                  <td>{voucher.voucherNo}</td>
+                  <td className="table-number">{voucher.voucherNo}</td>
                   <td>{voucher.lines.find((line) => line.summary)?.summary ?? ""}</td>
-                  <td>{money(voucher.amount)}</td>
-                  <td>{money(voucher.amount)}</td>
-                  <td>{voucher.attachmentCount}</td>
+                  <td className="table-number">{money(voucher.amount)}</td>
+                  <td className="table-number">{money(voucher.amount)}</td>
+                  <td className="table-number">{voucher.attachmentCount}</td>
                 </tr>
               ))}
               {vouchers.length === 0 && !loading ? <tr><td colSpan={7} className="voucher-empty-state">暂无待记账凭证</td></tr> : null}
               {loading ? <tr><td colSpan={7} className="voucher-empty-state">正在读取...</td></tr> : null}
             </tbody>
-          </table>
+          </ResizableTable>
         </div>
       </div>
       <div className="panel voucher-results-panel">
@@ -235,7 +236,7 @@ export function BookkeepingPage(): ReactElement {
           </button>
         </div>
         <div className="voucher-result-scroll">
-          <table className="voucher-result-table">
+          <ResizableTable className="voucher-result-table">
             <thead><tr>
               <th><input type="checkbox" aria-label="全选可撤销记账凭证"
                 checked={postedVouchers.some((voucher) => !voucher.periodClosed) && postedVouchers.filter((voucher) => !voucher.periodClosed).every((voucher) => selectedPostedIds.includes(voucher.voucherId))}
@@ -249,14 +250,14 @@ export function BookkeepingPage(): ReactElement {
                   disabled={voucher.periodClosed || loading || posting || unposting || Boolean(unmapped)}
                   checked={selectedPostedIds.includes(voucher.voucherId)}
                   onChange={() => setSelectedPostedIds((current) => current.includes(voucher.voucherId) ? current.filter((id) => id !== voucher.voucherId) : [...current, voucher.voucherId])} /></td>
-                <td>{voucher.voucherDate}</td><td>{voucher.voucherNo}</td>
+                <td>{voucher.voucherDate}</td><td className="table-number">{voucher.voucherNo}</td>
                 <td>{voucher.lines.find((line) => line.summary)?.summary ?? ""}</td>
-                <td>{money(voucher.amount)}</td><td>{money(voucher.amount)}</td><td>{voucher.attachmentCount}</td>
+                <td className="table-number">{money(voucher.amount)}</td><td className="table-number">{money(voucher.amount)}</td><td className="table-number">{voucher.attachmentCount}</td>
                 <td>{voucher.periodClosed ? "已结账" : "未结账"}</td>
               </tr>)}
               {postedVouchers.length === 0 ? <tr><td colSpan={8} className="voucher-empty-state">{loading ? "正在读取..." : "暂无已记账凭证"}</td></tr> : null}
             </tbody>
-          </table>
+          </ResizableTable>
         </div>
       </div>
     </section>

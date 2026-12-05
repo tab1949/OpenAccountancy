@@ -19,8 +19,8 @@ test("profit and cash flow pages start with empty tables and period selectors", 
       assert.match(html, /会计期间/);
       assert.doesNotMatch(html, />填列表格<\/button>|>编辑<\/button>|>入库<\/button>|<input/);
       if (kind === "income") {
-        assert.match(html, /<tr><td><\/td><td>一、营业收入<\/td>/);
-        assert.match(html, /<tr><td>1<\/td><td>减：营业成本<\/td>/);
+        assert.match(html, /<tr><td class="table-number"><\/td><td>一、营业收入<\/td>/);
+        assert.match(html, /<tr><td class="table-number">1<\/td><td>减：营业成本<\/td><td class="table-number"><\/td>/);
       }
     }
   } finally { await server.close(); }

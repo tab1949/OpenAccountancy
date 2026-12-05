@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { JSX } from "react";
 import type {
   AuthSession,
@@ -274,7 +275,7 @@ export function UserManagementPage({ authSession }: { authSession: AuthSession }
           </div>
 
           <div className="user-table-wrapper">
-            <table className="user-table">
+            <ResizableTable className="user-table">
               <thead>
                 <tr>
                   <th>选择</th>
@@ -310,7 +311,7 @@ export function UserManagementPage({ authSession }: { authSession: AuthSession }
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResizableTable>
           </div>
 
           {selectedUser ? (

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { JSX } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AuthSession, BooksetSettings, FiscalPeriodSetting, SaveBooksetSettingsPayload } from "@common/contracts";
@@ -218,12 +219,12 @@ export function BooksetSettingsPage({
                 <label className="settings-toggle"><input type="checkbox" checked={settings.periods.automaticNewYear} onChange={(event) => patchPeriods({ automaticNewYear: event.target.checked })} />12 月结账后自动新增下一年度</label>
               </div>
               <div className="settings-inline-form"><label>新增会计年度<input type="number" min="0" max="9999" value={newYear} onChange={(event) => setNewYear(Number(event.target.value))} /></label><button className="btn" type="button" onClick={() => void addYear()}>手动新增年度</button></div>
-              <div className="voucher-result-scroll"><table className="voucher-result-table">
+              <div className="voucher-result-scroll"><ResizableTable className="voucher-result-table">
                 <thead><tr><th>年度</th><th>期间</th><th>开始日期</th><th>结束日期</th><th>状态</th><th>凭证</th><th>操作</th></tr></thead>
                 <tbody>{settings.periods.items.map((period) => {
                   const editable = period.status === "open" && !period.used && period.startDate > today();
                   return <tr key={`${period.year}-${period.periodNo}`}>
-                    <td>{String(period.year).padStart(4, "0")}</td><td>{String(period.periodNo).padStart(2, "0")}</td>
+                    <td className="table-number">{String(period.year).padStart(4, "0")}</td><td className="table-number">{String(period.periodNo).padStart(2, "0")}</td>
                     <td>{editingPeriod?.year === period.year && editingPeriod.periodNo === period.periodNo ? <input type="date" value={editingPeriod.startDate} onChange={(event) => setEditingPeriod({ ...editingPeriod, startDate: event.target.value })} /> : period.startDate}</td>
                     <td>{editingPeriod?.year === period.year && editingPeriod.periodNo === period.periodNo ? <input type="date" value={editingPeriod.endDate} onChange={(event) => setEditingPeriod({ ...editingPeriod, endDate: event.target.value })} /> : period.endDate}</td>
                     <td>{period.status === "closed" ? "已结账" : "开放"}</td><td>{period.used ? "已使用" : "未使用"}</td>
@@ -233,7 +234,7 @@ export function BooksetSettingsPage({
                     </>}</td>
                   </tr>;
                 })}</tbody>
-              </table></div>
+              </ResizableTable></div>
             </section>
 
             <section className="settings-subsection">

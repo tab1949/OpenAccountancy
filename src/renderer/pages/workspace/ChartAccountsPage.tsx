@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { AccountCategory, ChartAccount, ChartAccountInput } from "../../../common/contracts";
@@ -121,7 +122,7 @@ export function ChartAccountsPage(): ReactElement {
       {editor ? <ChartAccountEditor accounts={accounts} standard={standard} value={editor}
         onChange={(value) => setEditor({ ...editor, ...value })} onSave={() => void save()} onCancel={() => setEditor(null)} /> : null}
       <div className="voucher-result-scroll">
-        <table className="voucher-result-table">
+        <ResizableTable className="voucher-result-table">
           <thead><tr><th>序号</th><th>级次</th><th>科目编码</th><th>科目名称</th><th>科目类型</th><th>余额方向</th><th>操作</th></tr></thead>
           <tbody>
             {visible.map((account, index) => {
@@ -129,7 +130,7 @@ export function ChartAccountsPage(): ReactElement {
               const draft = editing ? drafts[account.code] : undefined;
               return <tr key={account.code} className={deleting ? (protectedAccount ? "chart-protected" : "chart-delete-row") : editing && account.level === 1 ? "chart-protected" : ""}
                 onClick={deleting && !protectedAccount ? () => void remove(account) : undefined}>
-                <td>{index + 1}</td><td>{account.level}</td>
+                <td className="table-number">{index + 1}</td><td className="table-number">{account.level}</td>
                 <td style={{ whiteSpace: "pre-wrap" }}>{draft ? <><span>{indentAccount("", account.level, indentStyle)}</span><input aria-label={`${account.code} 科目编码`} value={draft.code} disabled={account.used || accounts.some((item) => item.parentCode === account.code)} onChange={(event) => updateDraft(account.code, { code: event.target.value })} /></> : indentAccount(account.code, account.level, indentStyle)}</td>
                 <td style={{ whiteSpace: "pre-wrap" }}>{draft ? <><span>{indentAccount("", account.level, indentStyle)}</span><input aria-label={`${account.code} 科目名称`} value={draft.name} onChange={(event) => updateDraft(account.code, { name: event.target.value })} /></> : indentAccount(account.name, account.level, indentStyle)}</td>
                 <td>{draft ? <select aria-label={`${account.code} 科目类型`} value={draft.category} onChange={(event) => updateDraft(account.code, { category: event.target.value as AccountCategory })}>{categories.map((category) => <option key={category}>{category}</option>)}</select> : account.category}</td>
@@ -139,7 +140,7 @@ export function ChartAccountsPage(): ReactElement {
             })}
             {!visible.length ? <tr><td colSpan={7}>{loading ? "正在读取..." : "没有匹配科目。"}</td></tr> : null}
           </tbody>
-        </table>
+        </ResizableTable>
       </div>
     </section>
   );

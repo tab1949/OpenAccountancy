@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { JSX } from "react";
 import { amountInCents, amountToUpper } from "../../../common/amount";
 import { detailHierarchySuggestions } from "../../../common/detailHierarchy";
@@ -249,7 +250,7 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
       ) : null}
 
       <div className="voucher-table-scroll">
-        <table className="voucher-entry-table">
+        <ResizableTable className="voucher-entry-table">
           <thead>
             <tr>
               <th>行</th>
@@ -288,7 +289,7 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
               const canEnterAmount = Boolean(line.summary.trim() && line.accountCode);
               return (
                 <tr key={line.lineNo}>
-                  <td>{line.lineNo}</td>
+                  <td className="table-number">{line.lineNo}</td>
                   <td className="voucher-summary-cell" onBlur={(event) => {
                     if (!event.currentTarget.contains(event.relatedTarget)) setActiveSummaryLine(null);
                   }}>
@@ -361,10 +362,10 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
                       </div>
                     ) : null}
                   </td>
-                  <td>
+                  <td className="table-number">
                     <input aria-label={`第${line.lineNo}行借方发生额`} type="text" inputMode="decimal" disabled={!canEnterAmount || !validAmountText(amountTexts[line.lineNo]!.credit) || line.credit !== 0} value={amountTexts[line.lineNo]!.debit} onChange={(event) => updateAmount(line.lineNo, "debit", event.target.value)} />
                   </td>
-                  <td>
+                  <td className="table-number">
                     <input aria-label={`第${line.lineNo}行贷方发生额`} type="text" inputMode="decimal" disabled={!canEnterAmount || !validAmountText(amountTexts[line.lineNo]!.debit) || line.debit !== 0} value={amountTexts[line.lineNo]!.credit} onChange={(event) => updateAmount(line.lineNo, "credit", event.target.value)} />
                   </td>
                 </tr>
@@ -374,11 +375,11 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
           <tfoot>
             <tr>
               <th colSpan={4}>总计（大写）{balanced ? <span className="voucher-uppercase">{amountToUpper(debitTotal)}</span> : null}</th>
-              <th>{formatAmount(debitTotal)}</th>
-              <th>{formatAmount(creditTotal)}</th>
+              <th className="table-number">{formatAmount(debitTotal)}</th>
+              <th className="table-number">{formatAmount(creditTotal)}</th>
             </tr>
           </tfoot>
-        </table>
+        </ResizableTable>
       </div>
       </fieldset>
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { JSX } from "react";
 import { Link, useLocation, useOutletContext } from "react-router-dom";
 import type {
@@ -189,7 +190,7 @@ export function CarryForwardPage(): JSX.Element {
   const accountLabel = (account: CarryForwardAccount): string => `${account.code} ${account.name}`;
   const renderRows = (rows: CarryForwardBalanceRow[], side: "source" | "target"): JSX.Element => (
     <div className="carry-table-scroll">
-      <table className="carry-table">
+      <ResizableTable className="carry-table">
         <thead><tr><th>选择</th>{kind !== "custom" && side === "source" ? <th>总账科目</th> : null}<th>明细 / 余额</th><th>期末余额</th></tr></thead>
         <tbody>
           {rows.map((row) => {
@@ -210,13 +211,13 @@ export function CarryForwardPage(): JSX.Element {
                 /></td>
                 {kind !== "custom" && side === "source" ? <td>{root ? accountLabel(root) : row.rootName}</td> : null}
                 <td style={{ whiteSpace: "pre-wrap" }}>{row.isTotal ? "期末余额" : indentAccount(row.detail, row.level, indentStyle)}</td>
-                <td>{balanceLabel(row.balance)}</td>
+                <td className="table-number">{balanceLabel(row.balance)}</td>
               </tr>
             );
           })}
           {!rows.length ? <tr><td colSpan={kind !== "custom" && side === "source" ? 4 : 3}>{side === "source" && kind !== "custom" ? "当前没有符合条件的科目。" : "请选择科目。"}</td></tr> : null}
         </tbody>
-      </table>
+      </ResizableTable>
     </div>
   );
 

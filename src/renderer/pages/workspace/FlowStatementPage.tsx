@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ResizableTable } from "../../components/ResizableTable";
 import type { ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
 import { flowStatementTemplates, recalculateFlowStatement, type FlowStatementColumn, type FlowStatementKind, type FlowStatementReport } from "../../../common/flowStatements";
@@ -138,18 +139,18 @@ export function FlowStatementPage({ kind }: { kind: FlowStatementKind }): ReactE
       ? <input aria-label="表格编号" maxLength={100} value={report.data.number} onChange={(event) => save({ ...report, data: { ...report.data, number: event.target.value } })} />
       : report?.data.number ?? template.number}</label>{"　"}编制单位：{settings?.identity.companyName ?? ""}
       {"　"}日期：{settings?.periods.items.find((item) => key(item) === period)?.endDate ?? ""}</p>
-    <div className="voucher-result-scroll"><table className="voucher-result-table flow-statement-table">
+    <div className="voucher-result-scroll"><ResizableTable className="voucher-result-table flow-statement-table">
       <thead><tr>{["行次", "项目", ...template.columns].map((label, index) => <th key={`${label}-${index}`}>{label}</th>)}</tr></thead>
       <tbody>{template.items.map((entry) => <tr key={entry.id}>
-        <td>{entry.line}</td><td>{entry.label}</td>
+        <td className="table-number">{entry.line}</td><td>{entry.label}</td>
         {(["first", "second"] as const).map((column, index) => {
           const value = report?.data[column][entry.id] ?? "";
           const manual = Boolean(report && !entry.heading && report.manual[column].includes(entry.id));
-          return <td key={column} className={manual ? "balance-sheet-manual" : undefined}>{!entry.heading && editing && report?.status === "draft"
+          return <td key={column} className={`table-number${manual ? " balance-sheet-manual" : ""}`}>{!entry.heading && editing && report?.status === "draft"
             ? <input aria-label={`${entry.label} ${template.columns[index]}`} value={value} inputMode="decimal" onChange={(event) => change(column, entry, event.target.value)} />
             : value}</td>;
         })}
       </tr>)}</tbody>
-    </table></div>
+    </ResizableTable></div>
   </section>;
 }

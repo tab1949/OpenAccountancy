@@ -69,10 +69,12 @@ export const navSections: NavSection[] = [
     groups: [
       {
         key: "contacts-ar",
-        labelKey: "nav.group.contactsArAp",
+        labelKey: "nav.group.contactsManagement",
         items: [
           { key: "contacts-ar", labelKey: "nav.item.contactsAr", path: "/app/contacts/ar", descriptionKey: "nav.desc.contactsAr", requiresBookset: true },
           { key: "contacts-ap", labelKey: "nav.item.contactsAp", path: "/app/contacts/ap", descriptionKey: "nav.desc.contactsAp", requiresBookset: true },
+          { key: "contacts-prepayment", labelKey: "nav.item.contactsPrepayment", path: "/app/contacts/prepayment", descriptionKey: "nav.desc.contactsPrepayment", requiresBookset: true },
+          { key: "contacts-advance-receipt", labelKey: "nav.item.contactsAdvanceReceipt", path: "/app/contacts/advance-receipt", descriptionKey: "nav.desc.contactsAdvanceReceipt", requiresBookset: true },
           { key: "contacts-writeoff", labelKey: "nav.item.contactsWriteoff", path: "/app/contacts/writeoff", descriptionKey: "nav.desc.contactsWriteoff", requiresBookset: true },
           { key: "contacts-aging", labelKey: "nav.item.contactsAging", path: "/app/contacts/aging", descriptionKey: "nav.desc.contactsAging", requiresBookset: true }
         ]
@@ -114,7 +116,8 @@ export const navSections: NavSection[] = [
         items: [
           { key: "period-end-trial-balance", labelKey: "nav.item.periodEndTrialBalance", path: "/app/period-end/trial-balance", descriptionKey: "nav.desc.periodEndTrialBalance", requiresBookset: true },
           { key: "period-end-account-summary", labelKey: "nav.item.periodEndAccountSummary", path: "/app/period-end/account-summary", descriptionKey: "nav.desc.periodEndAccountSummary", requiresBookset: true },
-          { key: "period-end-account-balance", labelKey: "nav.item.ledgerTrialBalance", path: "/app/period-end/account-balance", descriptionKey: "nav.desc.ledgerTrialBalance", requiresBookset: true }
+          { key: "period-end-account-balance", labelKey: "nav.item.ledgerTrialBalance", path: "/app/period-end/account-balance", descriptionKey: "nav.desc.ledgerTrialBalance", requiresBookset: true },
+          { key: "period-end-close-run", labelKey: "nav.item.periodEndCloseRun", path: "/app/period-end/close", descriptionKey: "nav.desc.periodEndCloseRun", requiresBookset: true }
         ]
       }
     ]

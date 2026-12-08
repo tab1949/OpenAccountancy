@@ -794,6 +794,23 @@ a:hover {
 	text-align: center;
 }
 
+.voucher-entry-table .voucher-line-drag-handle {
+	cursor: grab;
+	user-select: none;
+}
+
+.voucher-entry-table .voucher-line-drag-handle:active {
+	cursor: grabbing;
+}
+
+.voucher-entry-table .voucher-drop-before td {
+	box-shadow: inset 0 3px #3483c5;
+}
+
+.voucher-entry-table .voucher-drop-after td {
+	box-shadow: inset 0 -3px #3483c5;
+}
+
 .voucher-entry-table input,
 .voucher-entry-table select {
 	width: 100%;

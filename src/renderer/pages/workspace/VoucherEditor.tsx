@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ResizableTable } from "../../components/ResizableTable";
 import type { JSX } from "react";
 import { amountInCents, amountToUpper } from "../../../common/amount";
@@ -49,6 +49,31 @@ function validAmountText(value: string): boolean {
     Number.isFinite(Number(value)) && Number.isSafeInteger(amountInCents(Number(value))));
 }
 
+type AmountTexts = Record<number, { debit: string; credit: string }>;
+
+function isPopulatedLine(line: VoucherLineInput, amounts: AmountTexts): boolean {
+  const text = amounts[line.lineNo];
+  return Boolean(line.summary.trim() || line.accountCode || line.detail.trim() || line.debit || line.credit || text?.debit || text?.credit);
+}
+
+export function reorderVoucherLines(
+  lines: VoucherLineInput[], amounts: AmountTexts, sourceLineNo: number, targetLineNo: number, after: boolean
+): { lines: VoucherLineInput[]; amounts: AmountTexts } {
+  const source = lines.findIndex((line) => line.lineNo === sourceLineNo);
+  const target = lines.findIndex((line) => line.lineNo === targetLineNo);
+  if (source < 0 || target < 0 || source === target ||
+      !isPopulatedLine(lines[source], amounts) || !isPopulatedLine(lines[target], amounts)) return { lines, amounts };
+
+  const ordered = [...lines];
+  const [moved] = ordered.splice(source, 1);
+  const insertion = target + (after ? 1 : 0) - (source < target ? 1 : 0);
+  ordered.splice(insertion, 0, moved);
+  return {
+    lines: ordered.map((line, index) => ({ ...line, lineNo: index + 1 })),
+    amounts: Object.fromEntries(ordered.map((line, index) => [index + 1, amounts[line.lineNo]]))
+  };
+}
+
 export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps): JSX.Element {
   const { currentAccountingPeriod } = useCurrentAccountingPeriod();
   const [accounts, setAccounts] = useState<VoucherAccountOption[]>([]);
@@ -56,7 +81,7 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
   const [voucherDate, setVoucherDate] = useState(voucher?.voucherDate ?? currentAccountingPeriod?.date ?? localToday());
   const [voucherNo, setVoucherNo] = useState(voucher ? String(voucher.voucherNo) : "");
   const [lines, setLines] = useState<VoucherLineInput[]>(voucher?.lines.length === 11 ? voucher.lines : createEmptyLines());
-  const [amountTexts, setAmountTexts] = useState<Record<number, { debit: string; credit: string }>>(() =>
+  const [amountTexts, setAmountTexts] = useState<AmountTexts>(() =>
     Object.fromEntries(lines.map((line) => [line.lineNo, {
       debit: line.debit ? String(line.debit) : "",
       credit: line.credit ? String(line.credit) : ""
@@ -75,6 +100,8 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
   const [saving, setSaving] = useState(false);
   const [savedVoucherId, setSavedVoucherId] = useState<number | null>(null);
   const [newAccounts, setNewAccounts] = useState<{ details: UnmappedDetail[]; accounts: ChartAccount[]; standard: "ASBE_2006" | "SBE_2011" } | null>(null);
+  const draggedLine = useRef<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ lineNo: number; after: boolean } | null>(null);
 
   useEffect(() => {
     if (!voucher && currentAccountingPeriod?.date) setVoucherDate(currentAccountingPeriod.date);
@@ -109,6 +136,11 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
   const updateAmount = (lineNo: number, side: "debit" | "credit", value: string): void => {
     setAmountTexts((current) => ({ ...current, [lineNo]: { ...current[lineNo], [side]: value } }));
     if (validAmountText(value)) updateLine(lineNo, { [side]: value === "" ? 0 : Number(value) });
+  };
+
+  const clearDrag = (): void => {
+    draggedLine.current = null;
+    setDropTarget(null);
   };
 
   const chooseAccount = (lineNo: number, account: VoucherAccountOption): void => {
@@ -263,6 +295,7 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
           </thead>
           <tbody>
             {lines.map((line) => {
+              const movable = !saving && savedVoucherId === null && isPopulatedLine(line, amountTexts);
               const summaryOptions = voucherSummarySuggestions(lines, line.lineNo);
               const account = accounts.find((item) => item.accountCode === line.accountCode);
               const hierarchical = detailHierarchySuggestions(chartAccounts, line.accountCode, line.detail);
@@ -288,8 +321,47 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
               ];
               const canEnterAmount = Boolean(line.summary.trim() && line.accountCode);
               return (
-                <tr key={line.lineNo}>
-                  <td className="table-number">{line.lineNo}</td>
+                <tr key={line.lineNo}
+                  className={dropTarget?.lineNo === line.lineNo ? (dropTarget.after ? "voucher-drop-after" : "voucher-drop-before") : undefined}
+                  onDragOver={(event) => {
+                    if (!movable || draggedLine.current === null || draggedLine.current === line.lineNo) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    const after = event.clientY >= bounds.top + bounds.height / 2;
+                    setDropTarget((current) => current?.lineNo === line.lineNo && current.after === after ? current : { lineNo: line.lineNo, after });
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
+                  }}
+                  onDrop={(event) => {
+                    if (!movable || draggedLine.current === null || draggedLine.current === line.lineNo) return;
+                    event.preventDefault();
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    const reordered = reorderVoucherLines(lines, amountTexts, draggedLine.current, line.lineNo, event.clientY >= bounds.top + bounds.height / 2);
+                    setLines(reordered.lines);
+                    setAmountTexts(reordered.amounts);
+                    setActiveAccountLine(null);
+                    setActiveDetailLine(null);
+                    setActiveSummaryLine(null);
+                    setAccountSearch("");
+                    clearDrag();
+                  }}>
+                  <td className={`table-number${movable ? " voucher-line-drag-handle" : ""}`}
+                    draggable={movable}
+                    title={movable ? "拖动行号调整分录顺序" : undefined}
+                    onDragStart={(event) => {
+                      if (!movable) { event.preventDefault(); return; }
+                      draggedLine.current = line.lineNo;
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", String(line.lineNo));
+                      const row = event.currentTarget.parentElement;
+                      if (row) {
+                        const bounds = row.getBoundingClientRect();
+                        event.dataTransfer.setDragImage(row, event.clientX - bounds.left, event.clientY - bounds.top);
+                      }
+                    }}
+                    onDragEnd={clearDrag}>{line.lineNo}</td>
                   <td className="voucher-summary-cell" onBlur={(event) => {
                     if (!event.currentTarget.contains(event.relatedTarget)) setActiveSummaryLine(null);
                   }}>

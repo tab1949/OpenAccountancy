@@ -26,7 +26,10 @@ test("exports selected vouchers as a list, A5 worksheets and A5 PDF pages", asyn
     return original.call(this, request, parent, isMain);
   };
   try {
-    const { exportVouchers } = require("../dist/electron/main/voucherExport.js");
+    const { exportVouchers: exportWithOptions } = require("../dist/electron/main/voucherExport.js");
+    const exportVouchers = (records, options) => exportWithOptions(records, {
+      showAttachmentCount: true, blankAttachmentCount: false, ...options
+    });
     const line = (lineNo, summary, debit, credit) => ({ lineNo, summary, accountCode: "1001", accountName: "库存现金", detail: "备用金", debit, credit });
     const record = (voucherId, voucherNo, lines) => ({ voucherId, voucherNo, voucherDate: "2026-03-01", amount: 12.34, lines,
       attachments: [{ fileName: "a", filePath: "a" }], attachmentCount: 3, status: "posted", periodClosed: false, isCurrentPeriod: true, isPastPeriod: false });
@@ -37,7 +40,7 @@ test("exports selected vouchers as a list, A5 worksheets and A5 PDF pages", asyn
     ];
 
     destination = path.join(directory, "list");
-    assert.equal((await exportVouchers(records, { format: "xlsx", layout: "list" })).ok, true);
+    assert.equal((await exportVouchers(records, { format: "xlsx", layout: "list", showAttachmentCount: false })).ok, true);
     const list = new ExcelJS.Workbook();
     await list.xlsx.readFile(`${destination}.xlsx`);
     const table = list.getWorksheet("凭证列表");
@@ -98,6 +101,31 @@ test("exports selected vouchers as a list, A5 worksheets and A5 PDF pages", asyn
     assert.match(markup, /\.number \{ text-align: right; \}/);
     assert.match(markup, /<td class="number">12\.34<\/td>/);
     assert.match(markup, /<tfoot><tr>.*?<td class="number">12\.34<\/td><td class="number">12\.34<\/td>/);
+
+    for (const [showAttachmentCount, blankAttachmentCount, expected] of [
+      [false, false, null], [false, true, null], [true, false, "3"], [true, true, "   "]
+    ]) {
+      const attachmentOptions = { showAttachmentCount, blankAttachmentCount };
+      destination = path.join(directory, "attachment-list.xlsx");
+      await exportVouchers(records, { format: "xlsx", layout: "list", ...attachmentOptions });
+      const attachmentList = new ExcelJS.Workbook();
+      await attachmentList.xlsx.readFile(destination);
+      assert.equal(attachmentList.worksheets[0].getCell("I1").value, expected === null ? null : "附件数");
+      assert.equal(attachmentList.worksheets[0].getCell("I2").value, expected === null ? null : `附件：共${expected}张`);
+
+      destination = path.join(directory, "attachment-voucher.xlsx");
+      await exportVouchers(records, { format: "xlsx", layout: "voucher", ...attachmentOptions });
+      const attachmentBook = new ExcelJS.Workbook();
+      await attachmentBook.xlsx.readFile(destination);
+      const attachmentCell = attachmentBook.worksheets[0].getCell("D2").value;
+      if (expected === null) assert.equal(attachmentCell, null);
+      else assert.equal(attachmentCell.richText.map((part) => part.text).join(""), `附件：共${expected}张`);
+
+      destination = path.join(directory, "attachment.pdf");
+      await exportVouchers(records, { format: "pdf", ...attachmentOptions });
+      if (expected === null) assert.doesNotMatch(markup, /附件：共/);
+      else assert.ok(markup.includes(`附件：共<b>${expected === "   " ? "&nbsp;&nbsp;&nbsp;" : expected}</b>张`));
+    }
 
     const negative = record(3, 9, [line(1, "冲销", -10.125, 0), line(2, "冲销", 0, -10.125)]);
     destination = path.join(directory, "negative.xlsx");

@@ -311,9 +311,9 @@ export interface VoucherReorderPayload {
   second: VoucherOrderEntry;
 }
 
-export type VoucherExportOptions =
+export type VoucherExportOptions = { showAttachmentCount: boolean; blankAttachmentCount: boolean } & (
   | { format: "xlsx"; layout: "list" | "voucher" }
-  | { format: "pdf" };
+  | { format: "pdf" });
 
 export interface VoucherAccountOption {
   accountCode: string;

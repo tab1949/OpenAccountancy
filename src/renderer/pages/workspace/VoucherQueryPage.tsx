@@ -77,13 +77,15 @@ export function VoucherQueryPage(): JSX.Element {
   const [editing, setEditing] = useState<VoucherRecord | null>(null);
   const [message, setMessage] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("voucherNo");
-  const [sortAscending, setSortAscending] = useState(true);
+  const [sortAscending, setSortAscending] = useState(false);
   const [searching, setSearching] = useState(false);
   const [unposting, setUnposting] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<number>>(() => new Set());
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<"xlsx" | "pdf">("xlsx");
   const [exportLayout, setExportLayout] = useState<"list" | "voucher">("list");
+  const [showAttachmentCount, setShowAttachmentCount] = useState(true);
+  const [blankAttachmentCount, setBlankAttachmentCount] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -161,7 +163,10 @@ export function VoucherQueryPage(): JSX.Element {
 
   const exportSelected = async (): Promise<void> => {
     if (!selectedIds.length) return;
-    const options: VoucherExportOptions = exportFormat === "xlsx" ? { format: "xlsx", layout: exportLayout } : { format: "pdf" };
+    const attachmentOptions = { showAttachmentCount, blankAttachmentCount: showAttachmentCount && blankAttachmentCount };
+    const options: VoucherExportOptions = exportFormat === "xlsx"
+      ? { format: "xlsx", layout: exportLayout, ...attachmentOptions }
+      : { format: "pdf", ...attachmentOptions };
     setExporting(true);
     setMessage("");
     try {
@@ -419,6 +424,11 @@ export function VoucherQueryPage(): JSX.Element {
               <label><input type="radio" name="voucher-export-layout" checked={exportLayout === "list"} onChange={() => setExportLayout("list")} /> 列表式</label>
               <label><input type="radio" name="voucher-export-layout" checked={exportLayout === "voucher"} onChange={() => setExportLayout("voucher")} /> 凭证式</label>
             </fieldset> : null}
+            <fieldset className="voucher-export-options" disabled={exporting}>
+              <legend>附件数</legend>
+              <label><input type="checkbox" checked={showAttachmentCount} onChange={(event) => setShowAttachmentCount(event.target.checked)} /> 显示附件数</label>
+              <label><input type="checkbox" checked={showAttachmentCount && blankAttachmentCount} disabled={!showAttachmentCount} onChange={(event) => setBlankAttachmentCount(event.target.checked)} /> 附件数留空</label>
+            </fieldset>
             {message ? <p role="status">{message}</p> : null}
             <div className="modal-actions">
               <button type="button" className="btn btn-primary" disabled={exporting} onClick={() => void exportSelected()}>{exporting ? "导出中..." : "导出"}</button>

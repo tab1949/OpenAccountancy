@@ -1078,7 +1078,8 @@ function registerIpcHandlers(): void {
       return { ok: false, message: "请选择有效的凭证。" };
     }
     if (!options || (options.format !== "pdf" && options.format !== "xlsx") ||
-      (options.format === "xlsx" && options.layout !== "list" && options.layout !== "voucher")) {
+      (options.format === "xlsx" && options.layout !== "list" && options.layout !== "voucher") ||
+      typeof options.showAttachmentCount !== "boolean" || typeof options.blankAttachmentCount !== "boolean") {
       return { ok: false, message: "导出格式无效。" };
     }
     try {

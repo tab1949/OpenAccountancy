@@ -12,6 +12,7 @@ import { VoucherQueryPage } from "./VoucherQueryPage";
 import { BooksetSettingsPage } from "./BooksetSettingsPage";
 import { ChartAccountsPage } from "./ChartAccountsPage";
 import { LedgerPage } from "./LedgerPage";
+import { ContactBalancePage } from "./PrepaymentPage";
 import { CarryForwardPage } from "./CarryForwardPage";
 import { BalanceSheetPage } from "./BalanceSheetPage";
 import { FlowStatementPage } from "./FlowStatementPage";
@@ -48,6 +49,8 @@ export function RoutedModulePage({
   }
 
   if (location.pathname === "/app/reports/balance-sheet") return <BalanceSheetPage />;
+  if (location.pathname === "/app/contacts/prepayment") return <ContactBalancePage key="prepayment" kind="prepayment" />;
+  if (location.pathname === "/app/contacts/advance-receipt") return <ContactBalancePage key="advance-receipt" kind="advance-receipt" />;
   if (location.pathname === "/app/reports/income") return <FlowStatementPage key="income" kind="income" />;
   if (location.pathname === "/app/reports/cashflow") return <FlowStatementPage key="cashflow" kind="cashflow" />;
 

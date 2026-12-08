@@ -453,6 +453,27 @@ export interface LedgerResult {
   balances: TrialBalanceRow[];
 }
 
+export interface ContactPeriodBalance {
+  openingBalance: number;
+  openingDirection: "借" | "贷" | "平";
+  debit: number;
+  credit: number;
+  closingBalance: number;
+  direction: "借" | "贷" | "平";
+}
+
+export interface ContactBalanceResult {
+  periods: PeriodKey[];
+  rows: Array<{
+    code: string;
+    name: string;
+    balances: ContactPeriodBalance[];
+  }>;
+}
+
+export type PrepaymentResult = ContactBalanceResult;
+export type PrepaymentPeriodBalance = ContactPeriodBalance;
+
 export type LedgerExportFormat = "pdf" | "xlsx" | "csv";
 
 export interface BookkeepingResult extends OperationResult {
@@ -518,6 +539,8 @@ export interface OpenAccountancyApi {
   listUnmappedDetails: (voucherIds?: number[]) => Promise<UnmappedDetail[]>;
   assignVoucherDetailAccount: (rootCode: string, detail: string, accountCode: string, voucherIds: number[]) => Promise<OperationResult>;
   queryLedger: (query: LedgerQuery) => Promise<LedgerResult>;
+  queryPrepayments: (from: PeriodKey, to: PeriodKey) => Promise<PrepaymentResult>;
+  queryAdvanceReceipts: (from: PeriodKey, to: PeriodKey) => Promise<ContactBalanceResult>;
   getBalanceSheet: (period: PeriodKey) => Promise<import("./balanceSheet").BalanceSheetReport | null>;
   createBalanceSheet: (period: PeriodKey) => Promise<import("./balanceSheet").BalanceSheetReport>;
   saveBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport, final: boolean) =>

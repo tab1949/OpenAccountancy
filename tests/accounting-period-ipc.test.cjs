@@ -49,6 +49,7 @@ test("preload IPC selects accounting date and displays book name and code", asyn
     await new Promise((resolve) => setImmediate(resolve));
     require("../dist/electron/preload/index.js");
     assert.equal((await api.deleteVouchers({ voucherIds: [1], booksetId: 1 })).ok, false);
+    await assert.rejects(api.queryAdvanceReceipts({ year: 2026, periodNo: 11 }, { year: 2026, periodNo: 11 }));
     const initialized = await api.initSystem({
       dbStoragePath: directory,
       adminUserName: "admin",
@@ -62,6 +63,8 @@ test("preload IPC selects accounting date and displays book name and code", asyn
       fiscalYear: 2026, fiscalPeriodNo: 11, baseCurrency: "CNY"
     });
     assert.equal(created.ok, true, created.message);
+    assert.deepEqual((await api.queryAdvanceReceipts({ year: 2026, periodNo: 11 }, { year: 2026, periodNo: 11 })).rows, []);
+    await assert.rejects(api.queryAdvanceReceipts({ year: 2026, periodNo: 12 }, { year: 2026, periodNo: 11 }), /有效的起止会计期间/);
     assert.equal((await api.getShellState()).activeBooksetLabel, "测试公司(TEST000001)");
     const selected = await api.selectAccountingDate("2026-12-05");
     assert.equal(selected.ok, true, selected.message);

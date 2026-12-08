@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { DatabaseService } from "./database";
 import { loadStandardSubjects } from "./accountingSubjects";
 import { assignVoucherDetailAccount, createAccountForVoucherDetail, createFlatAccountForVoucherDetail, deleteChartAccount, listChartAccounts, listUnmappedDetails, migrateVoucherAccountCodes, saveChartAccount } from "./chartAccounts";
-import { queryLedger } from "./ledgers";
+import { queryAdvanceReceipts, queryLedger, queryPrepayments } from "./ledgers";
 import { generateCarryForwardVouchers, getCarryForwardAccounts } from "./carryForward";
 import { exportLedger } from "./ledgerExport";
 import { exportVouchers } from "./voucherExport";
@@ -888,6 +888,22 @@ function registerIpcHandlers(): void {
     const auth = ensureAuthenticated();
     if (!auth.ok) throw new Error(auth.message);
     const result = withActiveBookset((db) => queryLedger(db, query));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+
+  ipcMain.handle("prepayment:query", (_event, from: PeriodKey, to: PeriodKey) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    const result = withActiveBookset((db) => queryPrepayments(db, from, to));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+
+  ipcMain.handle("advance-receipt:query", (_event, from: PeriodKey, to: PeriodKey) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    const result = withActiveBookset((db) => queryAdvanceReceipts(db, from, to));
     if (!result) throw new Error("请先打开账套。");
     return result;
   });

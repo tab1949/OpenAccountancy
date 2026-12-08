@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { amountInCents } from "../common/amount";
-import type { ChartAccount, LedgerQuery, LedgerResult, LedgerRow, TrialBalanceRow, VoucherLineInput } from "../common/contracts";
+import type { ChartAccount, ContactBalanceResult, LedgerQuery, LedgerResult, LedgerRow, PeriodKey, TrialBalanceRow, VoucherLineInput } from "../common/contracts";
 import { cashierJournals } from "../common/cashierJournal";
 import { listChartAccounts } from "./chartAccounts";
 
@@ -42,7 +42,7 @@ function money(value: number): number { return value / 100; }
 function direction(value: number): "借" | "贷" | "平" { return value > 0 ? "借" : value < 0 ? "贷" : "平"; }
 function periodLabel(period: Period): string { return `${String(period.fiscal_year).padStart(4, "0")}-${String(period.period_no).padStart(2, "0")}`; }
 
-export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerResult {
+function loadLedgerData(db: Database.Database, query: LedgerQuery) {
   if (!["general", "subsidiary", "journal", "trial-balance"].includes(query.kind)) throw new Error("账簿类型无效。");
   if (query.includeUnposted !== undefined && typeof query.includeUnposted !== "boolean") throw new Error("未记账凭证查询选项无效。");
   if (query.closingReport !== undefined &&
@@ -114,6 +114,11 @@ export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerRe
   }
   postings.sort((a, b) => a.date.localeCompare(b.date) || a.voucherNo - b.voucherNo || a.voucherId - b.voucherId || a.lineNo - b.lineNo);
 
+  return { accounts, account, periods, fromIndex, toIndex, from, postings };
+}
+
+export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerResult {
+  const { accounts, account, periods, fromIndex, toIndex, from, postings } = loadLedgerData(db, query);
   const matchesAccount = (posting: Posting, target: ChartAccount): boolean =>
     target.level === 1 ? posting.rootCode === target.code : posting.accountCode.startsWith(target.code);
   const sum = (items: Posting[]): { debit: number; credit: number; net: number } => {
@@ -162,4 +167,45 @@ export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerRe
       ...(unposted(yearItems) ? { unposted: true } : {}) });
   }
   return { kind: query.kind, account, rows: ledgerRows, balances: [] };
+}
+
+function queryContactBalances(db: Database.Database, from: PeriodKey, to: PeriodKey, rootCode: "1123" | "2203", rootName: string): ContactBalanceResult {
+  const data = loadLedgerData(db, { kind: "trial-balance", from, to });
+  if (!data.accounts.some((account) => account.level === 1 && account.code === rootCode)) {
+    throw new Error(`${rootName}科目不存在，请检查科目表。`);
+  }
+  const periods = data.periods.slice(data.fromIndex, data.toIndex + 1);
+  const relevant = data.postings.filter((posting) => posting.rootCode === rootCode && posting.accountCode !== rootCode);
+  const activeCodes = new Set(relevant.filter((posting) => posting.date >= data.from.start_date && (posting.debit !== 0 || posting.credit !== 0))
+    .map((posting) => posting.accountCode));
+  const rows = data.accounts.filter((account) => activeCodes.has(account.code)).map((account) => {
+    const items = relevant.filter((posting) => posting.accountCode === account.code);
+    let running = 0;
+    for (const item of items) {
+      if (item.date < data.from.start_date) running = add(running, add(item.debit, -item.credit));
+    }
+    const balances = periods.map((period) => {
+      const opening = running;
+      let debit = 0, credit = 0;
+      for (const item of items) {
+        if (item.period === period) {
+          debit = add(debit, item.debit);
+          credit = add(credit, item.credit);
+        }
+      }
+      running = add(running, add(debit, -credit));
+      return { openingBalance: money(Math.abs(opening)), openingDirection: direction(opening),
+        debit: money(debit), credit: money(credit), closingBalance: money(Math.abs(running)), direction: direction(running) };
+    });
+    return { code: account.code, name: account.name, balances };
+  });
+  return { periods: periods.map((period) => ({ year: period.fiscal_year, periodNo: period.period_no })), rows };
+}
+
+export function queryPrepayments(db: Database.Database, from: PeriodKey, to: PeriodKey): ContactBalanceResult {
+  return queryContactBalances(db, from, to, "1123", "预付账款");
+}
+
+export function queryAdvanceReceipts(db: Database.Database, from: PeriodKey, to: PeriodKey): ContactBalanceResult {
+  return queryContactBalances(db, from, to, "2203", "预收账款");
 }

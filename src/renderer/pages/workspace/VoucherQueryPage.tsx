@@ -4,6 +4,7 @@ import type { JSX } from "react";
 import type { VoucherExportOptions, VoucherRecord, VoucherSearchPayload } from "@common/contracts";
 import { useCurrentAccountingPeriod } from "../../CurrentAccountingPeriodContext";
 import { VoucherEditor } from "./VoucherEditor";
+import { VoucherDetailContent } from "../../components/VoucherDetailContent";
 
 type DatePreset = "custom" | "month" | "3days" | "7days" | "30days" | "90days" | "lastWeek" | "lastMonth";
 type SortKey = "voucherDate" | "voucherNo" | "amount";
@@ -441,22 +442,7 @@ export function VoucherQueryPage(): JSX.Element {
       {selected ? (
         <div className="modal-backdrop" role="presentation" onClick={() => { if (!unposting) setSelected(null); }}>
           <div className="modal-card voucher-detail-modal" role="dialog" aria-modal="true" aria-label="凭证详情" onClick={(event) => event.stopPropagation()}>
-            <header className="voucher-detail-heading">
-              <div><h2>记账凭证</h2><p>{selected.voucherDate}　编号：{selected.voucherNo}　附件：共{selected.attachmentCount}张</p></div>
-              <span>{selected.status === "posted" ? "已记账" : "未记账"}</span>
-            </header>
-            <div className="voucher-table-scroll">
-              <ResizableTable className="voucher-entry-table voucher-readonly-table">
-                <thead><tr><th>行</th><th>摘要</th><th>总账科目</th><th>明细科目</th><th>借方发生额</th><th>贷方发生额</th></tr></thead>
-                <tbody>
-                  {selected.lines.filter((line) => line.summary || line.accountCode || line.debit || line.credit).map((line) => (
-                    <tr key={line.lineNo}><td className="table-number">{line.lineNo}</td><td>{line.summary}</td><td>{line.accountCode} {line.accountName}</td><td>{line.detail}</td><td className="table-number">{line.debit ? amountText(line.debit) : ""}</td><td className="table-number">{line.credit ? amountText(line.credit) : ""}</td></tr>
-                  ))}
-                </tbody>
-                <tfoot><tr><th colSpan={4}>合计</th><th className="table-number">{amountText(selected.amount)}</th><th className="table-number">{amountText(selected.amount)}</th></tr></tfoot>
-              </ResizableTable>
-            </div>
-            {selected.attachments.length ? <ul className="voucher-attachment-list">{selected.attachments.map((file) => <li key={file.filePath}>{file.fileName}</li>)}</ul> : null}
+            <VoucherDetailContent voucher={selected} />
             {message ? <p className="auth-hint">{message}</p> : null}
             <div className="modal-actions">
               {selected.status === "posted" ? <button type="button" className="btn" disabled={selected.periodClosed || unposting} onClick={() => void unpost(selected)}>{unposting ? "撤销中..." : "撤销记账"}</button> : null}

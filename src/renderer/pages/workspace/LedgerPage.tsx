@@ -9,6 +9,8 @@ import type { CashierJournal, ChartAccount, FiscalPeriodSetting, LedgerExportFor
 import { useCurrentAccountingPeriod } from "../../CurrentAccountingPeriodContext";
 import { LedgerTableHeader } from "../../components/LedgerTableHeader";
 import { LedgerTableBody } from "../../components/LedgerTableBody";
+import { LedgerVoucherPreview } from "../../components/LedgerVoucherPreview";
+import { SubsidiaryLedgerDialog } from "../../components/SubsidiaryLedgerDialog";
 import type { ShellContextState } from "../types";
 
 const titles: Record<LedgerKind, string> = {
@@ -51,6 +53,8 @@ export function LedgerPage({ kind, cashierJournal, closingReport }: {
   const [showSummaryDetails, setShowSummaryDetails] = useState(false);
   const [result, setResult] = useState<LedgerResult | null>(null);
   const [queried, setQueried] = useState<LedgerQuery | null>(null);
+  const [previewId, setPreviewId] = useState<number | null>(null);
+  const [previewAccountCode, setPreviewAccountCode] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -58,6 +62,8 @@ export function LedgerPage({ kind, cashierJournal, closingReport }: {
     let active = true;
     setResult(null);
     setQueried(null);
+    setPreviewId(null);
+    setPreviewAccountCode(null);
     setMessage("");
     setAccounts([]);
     setPeriods([]);
@@ -79,6 +85,7 @@ export function LedgerPage({ kind, cashierJournal, closingReport }: {
 
   const eligible = useMemo(() => kind === "general" || kind === "journal" ? accounts.filter((account) => account.level === 1) : accounts, [accounts, kind]);
   const table = result ? closingReport === "account-summary" ? accountSummaryTable(result, indentStyle) : ledgerTable(result, indentStyle, Boolean(closingReport)) : null;
+  const previewAccount = result?.balances.find((row) => row.code === previewAccountCode);
   const search = async (): Promise<void> => {
     const selectedAccountCode = cashierJournal ? cashierJournals[cashierJournal].accountCode : accountCode;
     if (!from || (!closingReport && !to) || (kind !== "trial-balance" && !selectedAccountCode)) {
@@ -91,6 +98,8 @@ export function LedgerPage({ kind, cashierJournal, closingReport }: {
     setMessage("");
     setResult(null);
     setQueried(null);
+    setPreviewId(null);
+    setPreviewAccountCode(null);
     try {
       const data = await window.openAccountancy.queryLedger(query);
       setResult(data);
@@ -133,9 +142,12 @@ export function LedgerPage({ kind, cashierJournal, closingReport }: {
         {!cashierJournal && <p>{closingReport === "account-summary" ? "合计仅统计全部总账科目的发生额。" : result.account ? `${result.account.code} ${result.account.name}` : queried?.rootsOnly ? "仅总账科目" : "全部科目（合计仅统计总账科目）"}</p>}
         <div className="voucher-result-scroll"><ResizableTable className={`voucher-result-table ledger-table${result.kind === "trial-balance" ? " ledger-trial-balance-table" : ""}`}>
           <LedgerTableHeader rows={table.headerRows} />
-          <LedgerTableBody table={table} kind={result.kind} />
+          <LedgerTableBody table={table} kind={result.kind} onVoucherSelect={setPreviewId} onAccountSelect={setPreviewAccountCode} />
         </ResizableTable></div>
       </> : null}
+      {previewId !== null && <LedgerVoucherPreview voucherId={previewId} onClose={() => setPreviewId(null)} />}
+      {previewAccount && queried && <SubsidiaryLedgerDialog account={previewAccount} from={queried.from} to={queried.to}
+        includeUnposted={queried.includeUnposted} onClose={() => setPreviewAccountCode(null)} />}
     </section>
   );
 }

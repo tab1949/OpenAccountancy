@@ -12,7 +12,7 @@ export interface LedgerHeaderCell {
 export interface LedgerTable {
   headers: string[];
   headerRows: LedgerHeaderCell[][];
-  rows: Array<{ kind: string; cells: Cell[]; unpostedCells?: number[]; detailCells?: number[]; cellColSpans?: Record<number, number> }>;
+  rows: Array<{ kind: string; cells: Cell[]; voucherId?: number; accountCode?: string; accountCodes?: Partial<Record<0 | 3, string>>; unpostedCells?: number[]; detailCells?: number[]; cellColSpans?: Record<number, number> }>;
 }
 
 export function isNumericLedgerCell(table: LedgerTable, row: LedgerTable["rows"][number], index: number): boolean {
@@ -44,15 +44,15 @@ export function accountSummaryTable(result: LedgerResult, indentStyle = DEFAULT_
   const split = Math.ceil(ordered.length / 2);
   const left = ordered.slice(0, split);
   const right = ordered.slice(split);
-  const column = (rows: TrialBalanceRow[]): Array<{ cells: Cell[]; unposted?: boolean; detail?: boolean }> => {
-    const entries: Array<{ cells: Cell[]; unposted?: boolean; detail?: boolean }> = [];
+  const column = (rows: TrialBalanceRow[]): Array<{ cells: Cell[]; accountCode?: string; unposted?: boolean; detail?: boolean }> => {
+    const entries: Array<{ cells: Cell[]; accountCode?: string; unposted?: boolean; detail?: boolean }> = [];
     let previous: TrialBalanceRow["category"] | undefined;
     for (const row of rows) {
       if (row.category !== previous) {
         entries.push({ cells: [`${categories.indexOf(row.category) + 1}.${row.category}类`, "", ""] });
         previous = row.category;
       }
-      entries.push({ cells: [`${indentAccount(row.code, row.level, indentStyle)} ${indentAccount(row.name, row.level, indentStyle)}${row.unpostedMovement ? "（含未记账凭证）" : ""}`, row.debit, row.credit], unposted: row.unpostedMovement, detail: row.level > 1 });
+      entries.push({ cells: [`${indentAccount(row.code, row.level, indentStyle)} ${indentAccount(row.name, row.level, indentStyle)}${row.unpostedMovement ? "（含未记账凭证）" : ""}`, row.debit, row.credit], accountCode: row.code, unposted: row.unpostedMovement, detail: row.level > 1 });
     }
     return entries;
   };
@@ -71,6 +71,7 @@ export function accountSummaryTable(result: LedgerResult, indentStyle = DEFAULT_
     rows: [
       ...Array.from({ length: Math.max(leftCells.length, rightCells.length) }, (_, index) => ({
         kind: "account", cells: [...(leftCells[index]?.cells ?? ["", "", ""]), ...(rightCells[index]?.cells ?? ["", "", ""])],
+        accountCodes: { ...(leftCells[index]?.accountCode !== undefined ? { 0: leftCells[index].accountCode } : {}), ...(rightCells[index]?.accountCode !== undefined ? { 3: rightCells[index].accountCode } : {}) },
         unpostedCells: [...(leftCells[index]?.unposted ? [0] : []), ...(rightCells[index]?.unposted ? [3] : [])],
         detailCells: [...(leftCells[index]?.detail ? [0, 1, 2] : []), ...(rightCells[index]?.detail ? [3, 4, 5] : [])]
       })),
@@ -88,6 +89,7 @@ export function ledgerTable(result: LedgerResult, indentStyle = DEFAULT_ACCOUNT_
       headerRows: [headers.map((label) => ({ label }))],
       rows: result.rows.map((row, index) => ({
         kind: row.kind,
+        ...(!general && row.kind === "entry" && row.voucherId !== undefined ? { voucherId: row.voucherId } : {}),
         cells: general
           ? [ledgerRowNumber(row, index), row.date, row.summary, row.debit, row.credit, row.direction, row.balance]
           : [ledgerRowNumber(row, index), row.date, row.voucherNo, row.summary, row.debit, row.credit, row.direction, row.balance]
@@ -113,7 +115,7 @@ export function ledgerTable(result: LedgerResult, indentStyle = DEFAULT_ACCOUNT_
       ["借方", "贷方", "借方", "贷方", "借方", "贷方"].map((label) => ({ label }))
     ],
     rows: [
-      ...result.balances.map((row, index) => ({ kind: "account", cells: [`${index + 1}${row.unposted ? " 未记账" : ""}`, indentAccount(row.code, row.level, indentStyle), `${indentAccount(row.name, row.level, indentStyle)}${closingReport && row.unposted ? "（含未记账凭证）" : ""}`, ...keys.map((key) => row[key])], ...(closingReport && row.unposted ? { unpostedCells: [1, 2] } : {}), ...(row.level > 1 ? { detailCells: [1, 2, 3, 4, 5, 6, 7, 8] } : {}) })),
+      ...result.balances.map((row, index) => ({ kind: "account", accountCode: row.code, cells: [`${index + 1}${row.unposted ? " 未记账" : ""}`, indentAccount(row.code, row.level, indentStyle), `${indentAccount(row.name, row.level, indentStyle)}${closingReport && row.unposted ? "（含未记账凭证）" : ""}`, ...keys.map((key) => row[key])], ...(closingReport && row.unposted ? { unpostedCells: [1, 2] } : {}), ...(row.level > 1 ? { detailCells: [1, 2, 3, 4, 5, 6, 7, 8] } : {}) })),
       { kind: "total", cells: [roots.some((row) => row.unposted) ? "合计 未记账" : "合计", "", "", ...totals] }
     ]
   };

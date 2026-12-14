@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
-import type { ContactBalanceResult, FiscalPeriodSetting, LedgerResult, PeriodKey } from "../../../common/contracts";
-import { ledgerTable } from "../../../common/ledgerTable";
-import { LedgerTableBody } from "../../components/LedgerTableBody";
-import { LedgerTableHeader } from "../../components/LedgerTableHeader";
+import type { ContactBalanceResult, FiscalPeriodSetting, PeriodKey } from "../../../common/contracts";
+import { SubsidiaryLedgerDialog } from "../../components/SubsidiaryLedgerDialog";
 import { ResizableTable } from "../../components/ResizableTable";
 import { useCurrentAccountingPeriod } from "../../CurrentAccountingPeriodContext";
 import { initialLedgerPeriod, ledgerPeriodRange } from "./LedgerPage";
@@ -124,45 +122,7 @@ export function ContactBalanceLedgerDialog({ account, periods, onClose }: {
   periods: PeriodKey[];
   onClose: () => void;
 }): ReactElement {
-  const [result, setResult] = useState<LedgerResult | null>(null);
-  const [message, setMessage] = useState("");
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const from = periods[0]!;
-  const to = periods[periods.length - 1]!;
-
-  useEffect(() => {
-    let active = true;
-    void window.openAccountancy.queryLedger({ kind: "subsidiary", accountCode: account.code, from, to })
-      .then((data) => { if (active) setResult(data); })
-      .catch((error: unknown) => {
-        if (active) setMessage(`查询明细账失败：${error instanceof Error ? error.message : String(error)}`);
-      });
-    return () => { active = false; };
-  }, [account.code, from.year, from.periodNo, to.year, to.periodNo]);
-
-  useEffect(() => {
-    const previous = document.activeElement;
-    closeRef.current?.focus();
-    return () => { if (previous instanceof HTMLElement) previous.focus(); };
-  }, []);
-
-  const table = result ? ledgerTable(result) : null;
-  return <div className="modal-backdrop" role="presentation" onClick={onClose}>
-    <div className="modal-card voucher-detail-modal" role="dialog" aria-modal="true" aria-labelledby="contact-balance-ledger-title"
-      onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
-        if (event.key === "Tab") event.preventDefault();
-      }}>
-      <h2 id="contact-balance-ledger-title">科目明细账</h2>
-      <p>{account.code} {account.name}　{label(from)} - {label(to)}</p>
-      {message ? <p role="alert">{message}</p> : !table ? <p role="status">正在查询明细账…</p> :
-        <div className="voucher-result-scroll"><ResizableTable className="voucher-result-table ledger-table">
-          <LedgerTableHeader rows={table.headerRows} />
-          <LedgerTableBody table={table} kind="subsidiary" />
-        </ResizableTable></div>}
-      <div className="modal-actions"><button ref={closeRef} type="button" className="btn" onClick={onClose}>关闭</button></div>
-    </div>
-  </div>;
+  return <SubsidiaryLedgerDialog account={account} from={periods[0]!} to={periods[periods.length - 1]!} onClose={onClose} />;
 }
 
 function FragmentColumns(): ReactElement {

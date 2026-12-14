@@ -64,3 +64,78 @@ test("trial balance renders two grouped header rows and no uppercase total", asy
     await server.close();
   }
 });
+
+test("voucher entry rows select their exact voucher and other ledger rows remain plain", async () => {
+  const { createServer } = await import("vite");
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true }, appType: "custom" });
+  try {
+    const { LedgerTableBody } = await server.ssrLoadModule("/components/LedgerTableBody.tsx");
+    const { VoucherDetailContent } = await server.ssrLoadModule("/components/VoucherDetailContent.tsx");
+    const { LedgerVoucherPreview } = await server.ssrLoadModule("/components/LedgerVoucherPreview.tsx");
+    const entry = (date, voucherId) => ({ kind: "entry", date, voucherId, voucherNo: "0001", summary: "摘要", debit: 12, credit: 0, direction: "借", balance: 12 });
+    const table = ledgerTable({ kind: "subsidiary", rows: [
+      { ...entry("", 99), kind: "opening", voucherNo: "" },
+      entry("2026-01-01", 21), entry("2026-02-01", 37),
+      { ...entry("", 99), kind: "period", voucherNo: "" }
+    ], balances: [] });
+    let selected;
+    const props = { table, kind: "subsidiary", onVoucherSelect: (id) => { selected = id; } };
+    const markup = renderToStaticMarkup(React.createElement(LedgerTableBody, props));
+    assert.equal((markup.match(/ledger-selectable/g) || []).length, 2);
+    assert.match(markup, /aria-label="预览 2026-01-01 第 0001 号凭证"/);
+    assert.doesNotMatch(markup, /<button/);
+    const rows = LedgerTableBody(props).props.children;
+    rows[1].props.onClick({ currentTarget: { focus() {} } });
+    assert.equal(selected, 21);
+    rows[2].props.onKeyDown({ key: "Enter", preventDefault() {} });
+    assert.equal(selected, 37);
+    assert.equal(rows[0].props.onClick, undefined);
+    assert.equal(rows[3].props.onClick, undefined);
+    const noHandler = renderToStaticMarkup(React.createElement(LedgerTableBody, { table, kind: "subsidiary" }));
+    assert.doesNotMatch(noHandler, /<button/);
+    const voucher = { voucherDate: "2026-02-01", voucherNo: 1, attachmentCount: 1, status: "draft", amount: 12,
+      lines: [{ lineNo: 1, summary: "摘要", accountCode: "1001", accountName: "现金", detail: "", debit: 12, credit: 0 }],
+      attachments: [{ filePath: "a", fileName: "附件.pdf" }] };
+    const detail = renderToStaticMarkup(React.createElement(VoucherDetailContent, { voucher }));
+    for (const text of ["2026-02-01", "未记账", "摘要", "1001 现金", "12.00", "附件.pdf"]) assert.ok(detail.includes(text));
+    const preview = renderToStaticMarkup(React.createElement(LedgerVoucherPreview, { voucherId: 37, onClose() {} }));
+    assert.match(preview, /aria-label="凭证预览"/);
+    assert.match(preview, /正在读取凭证/);
+    assert.doesNotMatch(preview, />编辑<\/button>|>删除<\/button>/);
+  } finally { await server.close(); }
+});
+
+test("balance rows and each summary half select their own account", async () => {
+  const { createServer } = await import("vite");
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true }, appType: "custom" });
+  try {
+    const { LedgerTableBody } = await server.ssrLoadModule("/components/LedgerTableBody.tsx");
+    const row = (code, name, category, level = 1) => ({ code, name, category, level, openingDebit: 0, openingCredit: 0, debit: 1, credit: 0, closingDebit: 1, closingCredit: 0 });
+    const result = { kind: "trial-balance", rows: [], balances: [
+      row("1001", "现金", "资产"), row("100101", "明细", "资产", 2),
+      row("2202", "应付", "负债"), row("4001", "资本", "所有者权益")
+    ] };
+    let selected;
+    const onAccountSelect = (code) => { selected = code; };
+    const balance = ledgerTable(result, "-", true);
+    const balanceRows = LedgerTableBody({ table: balance, kind: "trial-balance", onAccountSelect }).props.children;
+    balanceRows[1].props.onClick({ currentTarget: { focus() {} } });
+    assert.equal(selected, "100101");
+    assert.equal(balanceRows.at(-1).props.onClick, undefined);
+    const summary = accountSummaryTable(result, "-");
+    const rows = LedgerTableBody({ table: summary, kind: "trial-balance", onAccountSelect }).props.children;
+    assert.equal(rows[0].props.children[0].props.onClick, undefined);
+    assert.equal(rows[0].props.children[3].props.onClick, undefined);
+    const click = { currentTarget: { parentElement: { querySelector: () => ({ focus() {} }) } } };
+    rows[1].props.children[1].props.onClick(click);
+    assert.equal(selected, "1001");
+    rows[1].props.children[5].props.onClick(click);
+    assert.equal(selected, "2202");
+    rows[2].props.children[0].props.onKeyDown({ key: " ", preventDefault() {} });
+    assert.equal(selected, "100101");
+    assert.equal(rows.at(-1).props.children[0].props.onClick, undefined);
+    const single = accountSummaryTable({ ...result, balances: [result.balances[0]] });
+    const singleRows = LedgerTableBody({ table: single, kind: "trial-balance", onAccountSelect }).props.children;
+    assert.equal(singleRows[1].props.children[3].props.onClick, undefined);
+  } finally { await server.close(); }
+});

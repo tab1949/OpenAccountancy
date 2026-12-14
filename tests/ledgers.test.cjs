@@ -24,6 +24,7 @@ test("including unposted vouchers updates balances and marks the affected ledger
     insert.run("2026-02-02", 2, "posted", 7, JSON.stringify({ lines: [line("1001", 7)] }));
     insert.run("2026-02-03", 3, "draft", 4, JSON.stringify({ lines: [line("1001", 4)] }));
     insert.run("2026-02-04", 4, "draft", 9, JSON.stringify({ lines: [line("1002", 9)] }));
+    const febIds = db.prepare("SELECT voucher_id FROM voucher_records WHERE voucher_date BETWEEN '2026-02-01' AND '2026-02-03' ORDER BY voucher_date").all().map((row) => row.voucher_id);
     const from = { year: 2026, periodNo: 2 }, to = { year: 2026, periodNo: 3 };
     const base = { from, to, accountCode: "1001" };
     const generalDefault = queryLedger(db, { ...base, kind: "general" });
@@ -38,6 +39,9 @@ test("including unposted vouchers updates balances and marks the affected ledger
       const result = queryLedger(db, { ...base, kind, includeUnposted: true });
       assert.deepEqual(result.rows.filter((row) => row.kind === "entry").map((row) => [row.voucherNo, Boolean(row.unposted)]),
         [["0001", true], ["0001", true], ["0002", false], ["0003", true]]);
+      assert.deepEqual(result.rows.filter((row) => row.kind === "entry").map((row) => row.voucherId), [febIds[0], febIds[0], febIds[1], febIds[2]]);
+      assert.ok(result.rows.filter((row) => row.kind !== "entry").every((row) => row.voucherId === undefined));
+      assert.deepEqual(ledgerTable(result).rows.filter((row) => row.kind === "entry").map((row) => row.voucherId), [febIds[0], febIds[0], febIds[1], febIds[2]]);
       assert.deepEqual(ledgerTable(result).rows.map((row) => row.cells[0]),
         ["1 未记账", "2 未记账", "3 未记账", "4", "5 未记账", "6 含未记账凭证", "7 含未记账凭证", "8", "9 含未记账凭证"]);
     }

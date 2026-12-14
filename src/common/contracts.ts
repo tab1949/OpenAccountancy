@@ -422,6 +422,7 @@ export interface LedgerRow {
   kind: "opening" | "entry" | "period" | "year";
   date: string;
   voucherNo: string;
+  voucherId?: number;
   summary: string;
   debit: number;
   credit: number;

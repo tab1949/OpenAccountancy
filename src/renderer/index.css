@@ -222,6 +222,15 @@ a:hover {
 	white-space: pre-wrap;
 }
 
+.ledger-selectable {
+	cursor: pointer;
+}
+
+.ledger-selectable:focus-visible {
+	outline: 2px solid #2a5d88;
+	outline-offset: -2px;
+}
+
 .ledger-table td.ledger-unposted {
 	color: #c00000;
 }

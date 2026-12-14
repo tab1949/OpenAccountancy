@@ -152,7 +152,7 @@ export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerRe
     const items = selected.filter((item) => item.period.fiscal_year === period.fiscal_year && item.period.period_no === period.period_no);
     for (const item of items) {
       running = add(running, add(item.debit, -item.credit));
-      if (query.kind !== "general") ledgerRows.push({ kind: "entry", date: item.date, voucherNo: String(item.voucherNo).padStart(4, "0"),
+      if (query.kind !== "general") ledgerRows.push({ kind: "entry", date: item.date, voucherNo: String(item.voucherNo).padStart(4, "0"), voucherId: item.voucherId,
         summary: item.summary, debit: money(item.debit), credit: money(item.credit), direction: direction(running), balance: money(Math.abs(running)),
         ...(item.unposted ? { unposted: true } : {}) });
     }

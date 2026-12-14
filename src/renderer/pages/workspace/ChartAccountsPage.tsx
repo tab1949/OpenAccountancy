@@ -122,13 +122,16 @@ export function ChartAccountsPage(): ReactElement {
       {editor ? <ChartAccountEditor accounts={accounts} standard={standard} value={editor}
         onChange={(value) => setEditor({ ...editor, ...value })} onSave={() => void save()} onCancel={() => setEditor(null)} /> : null}
       <div className="voucher-result-scroll">
-        <ResizableTable className="voucher-result-table">
+        <ResizableTable className="voucher-result-table chart-accounts-table">
           <thead><tr><th>序号</th><th>级次</th><th>科目编码</th><th>科目名称</th><th>科目类型</th><th>余额方向</th><th>操作</th></tr></thead>
           <tbody>
             {visible.map((account, index) => {
               const protectedAccount = account.level === 1 || account.used || accounts.some((item) => item.parentCode === account.code);
               const draft = editing ? drafts[account.code] : undefined;
-              return <tr key={account.code} className={deleting ? (protectedAccount ? "chart-protected" : "chart-delete-row") : editing && account.level === 1 ? "chart-protected" : ""}
+              return <tr key={account.code} className={[
+                account.level > 1 && "chart-detail",
+                deleting ? (protectedAccount ? "chart-protected" : "chart-delete-row") : editing && account.level === 1 && "chart-protected"
+              ].filter(Boolean).join(" ")}
                 onClick={deleting && !protectedAccount ? () => void remove(account) : undefined}>
                 <td className="table-number">{index + 1}</td><td className="table-number">{account.level}</td>
                 <td style={{ whiteSpace: "pre-wrap" }}>{draft ? <><span>{indentAccount("", account.level, indentStyle)}</span><input aria-label={`${account.code} 科目编码`} value={draft.code} disabled={account.used || accounts.some((item) => item.parentCode === account.code)} onChange={(event) => updateDraft(account.code, { code: event.target.value })} /></> : indentAccount(account.code, account.level, indentStyle)}</td>

@@ -129,7 +129,8 @@ export function LedgerPage({ kind, cashierJournal, closingReport }: {
         {!closingReport && <label>结束期间<select value={to} onChange={(event) => setTo(event.target.value)}><option value="">请选择</option>{periods.map((period) =>
           <option key={key(period.year, period.periodNo)} value={key(period.year, period.periodNo)}>{label(period)}</option>)}</select></label>}
         {!cashierJournal && (closingReport === "account-summary" ? <label><input type="checkbox" checked={showSummaryDetails} onChange={(event) => setShowSummaryDetails(event.target.checked)} />显示明细科目</label> : kind !== "trial-balance" ? <label>科目<select value={accountCode} onChange={(event) => setAccountCode(event.target.value)}>
-          <option value="">请选择</option>{eligible.map((account) => <option key={account.code} value={account.code}>{account.code} {account.name}</option>)}
+          <option value="">请选择</option>{eligible.map((account) => <option key={account.code} value={account.code}
+            className={account.level > 1 ? "ledger-detail" : undefined}>{account.code} {account.name}</option>)}
         </select></label> : <label><input type="checkbox" checked={rootsOnly} onChange={(event) => setRootsOnly(event.target.checked)} />仅显示总账科目</label>)}
         <label><input type="checkbox" checked={includeUnposted} onChange={(event) => setIncludeUnposted(event.target.checked)} />包含未记账凭证</label>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void search()}>查询</button>

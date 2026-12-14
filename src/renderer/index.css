@@ -235,7 +235,9 @@ a:hover {
 	color: #c00000;
 }
 
-.ledger-table td.ledger-detail {
+.ledger-table td.ledger-detail,
+.chart-accounts-table tr.chart-detail td,
+.ledger-page option.ledger-detail {
 	background: #e8e8e8;
 }
 

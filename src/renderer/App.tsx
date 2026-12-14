@@ -16,6 +16,7 @@ import type { ShellContextState } from "./pages/types";
 import { HomePage } from "./pages/workspace/HomePage";
 import { canAccessPath } from "./pages/workspace/permissions";
 import { RoutedModulePage } from "./pages/workspace/RoutedModulePage";
+import { VoucherFillPage } from "./pages/workspace/VoucherFillPage";
 
 interface ToolbarMenuItem {
   key: string;
@@ -33,6 +34,7 @@ const defaultShellState: AppShellState = {
   appName: "OpenAccountancy",
   version: "0.0.0",
   hasOpenedBookset: false,
+  activeBooksetId: null,
   activeBooksetLabel: "未打开账套",
   currentAccountingPeriod: null,
   todoItems: []
@@ -133,6 +135,13 @@ export function ShellLayout({
   const todoCount = shellState.todoItems.length;
   const [selectedPrimaryKey, setSelectedPrimaryKey] = useState<string>(navSections[0]?.key ?? "");
   const [showSecondaryMenu, setShowSecondaryMenu] = useState(location.pathname !== "/app/home");
+  const [visitedVoucherBookset, setVisitedVoucherBookset] = useState<number | null>(null);
+  const isVoucherFill = location.pathname === "/app/voucher/fill" &&
+    canAccessPath(authSession, location.pathname) && shellState.activeBooksetId !== null;
+
+  useEffect(() => {
+    if (isVoucherFill) setVisitedVoucherBookset(shellState.activeBooksetId);
+  }, [isVoucherFill, shellState.activeBooksetId]);
 
   const activeItemLabel = useMemo(() => {
     if (location.pathname === "/app/home") {
@@ -365,6 +374,12 @@ export function ShellLayout({
             <h1>{activeItemLabel}</h1>
           </div>
           <Outlet context={{ shellState, recentBooksets, refreshShellData, authSession } satisfies ShellContextState} />
+          {shellState.activeBooksetId !== null &&
+          (isVoucherFill || visitedVoucherBookset === shellState.activeBooksetId) ? (
+            <div hidden={!isVoucherFill}>
+              <VoucherFillPage key={shellState.activeBooksetId} isActive={isVoucherFill} />
+            </div>
+          ) : null}
         </main>
       </div>
     </div>

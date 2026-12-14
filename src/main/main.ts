@@ -362,6 +362,7 @@ function createShellState(): AppShellState {
     appName: "OpenAccountancy",
     version: app.getVersion(),
     hasOpenedBookset: openedBookset !== null,
+    activeBooksetId: openedBookset?.id ?? null,
     activeBooksetLabel,
     currentAccountingPeriod: openedBookset ? withActiveBookset((db) => getCurrentAccountingPeriod(db)) : null,
     todoItems: composeTodoItems()

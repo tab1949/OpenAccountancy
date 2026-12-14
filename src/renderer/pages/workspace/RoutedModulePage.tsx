@@ -7,7 +7,6 @@ import { allNavItems } from "@renderer/config/navigation";
 import { canAccessPath } from "./permissions";
 import { UserManagementPage } from "./UserManagementPage";
 import { BookkeepingPage } from "./BookkeepingPage";
-import { VoucherFillPage } from "./VoucherFillPage";
 import { VoucherQueryPage } from "./VoucherQueryPage";
 import { BooksetSettingsPage } from "./BooksetSettingsPage";
 import { ChartAccountsPage } from "./ChartAccountsPage";
@@ -45,7 +44,7 @@ export function RoutedModulePage({
   }
 
   if (location.pathname === "/app/voucher/fill") {
-    return <VoucherFillPage />;
+    return <></>;
   }
 
   if (location.pathname === "/app/reports/balance-sheet") return <BalanceSheetPage />;

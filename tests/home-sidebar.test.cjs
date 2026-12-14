@@ -15,7 +15,7 @@ test("home initially hides the secondary sidebar without hiding primary navigati
       React.createElement(CurrentAccountingPeriodContext.Provider, { value: { currentAccountingPeriod: null } },
         React.createElement(MemoryRouter, { initialEntries: [path] },
           React.createElement(ShellLayout, {
-            shellState: { appName: "OpenAccountancy", version: "1", hasOpenedBookset, activeBooksetLabel: "", todoItems: [] },
+            shellState: { appName: "OpenAccountancy", version: "1", hasOpenedBookset, activeBooksetId: hasOpenedBookset ? 1 : null, activeBooksetLabel: "", todoItems: [] },
             recentBooksets: [],
             refreshShellData: async () => {},
             authSession: { role: "admin", permissions: [], displayName: "", userName: "" },
@@ -38,6 +38,9 @@ test("home initially hides the secondary sidebar without hiding primary navigati
     assert.match(module, /class="sidebar-secondary"/);
     assert.match(module, /primary-nav-item-active/);
     assert.doesNotMatch(module, /workspace-secondary-hidden/);
+    assert.match(module, /每张凭证固定 11 行/);
+    assert.doesNotMatch(render("/app/voucher/fill", false), /每张凭证固定 11 行/);
+    assert.doesNotMatch(render("/app/voucher/query", true), /每张凭证固定 11 行/);
   } finally {
     await server.close();
   }

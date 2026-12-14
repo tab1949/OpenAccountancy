@@ -18,6 +18,7 @@ import { useCurrentAccountingPeriod } from "../../CurrentAccountingPeriodContext
 
 interface VoucherEditorProps {
   voucher?: VoucherRecord;
+  isActive?: boolean;
   onSaved: (voucherId: number) => void;
   onCancel?: () => void;
 }
@@ -74,7 +75,7 @@ export function reorderVoucherLines(
   };
 }
 
-export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps): JSX.Element {
+export function VoucherEditor({ voucher, isActive = true, onSaved, onCancel }: VoucherEditorProps): JSX.Element {
   const { currentAccountingPeriod } = useCurrentAccountingPeriod();
   const [accounts, setAccounts] = useState<VoucherAccountOption[]>([]);
   const [chartAccounts, setChartAccounts] = useState<ChartAccount[]>([]);
@@ -102,16 +103,26 @@ export function VoucherEditor({ voucher, onSaved, onCancel }: VoucherEditorProps
   const [newAccounts, setNewAccounts] = useState<{ details: UnmappedDetail[]; accounts: ChartAccount[]; standard: "ASBE_2006" | "SBE_2011" } | null>(null);
   const draggedLine = useRef<number | null>(null);
   const [dropTarget, setDropTarget] = useState<{ lineNo: number; after: boolean } | null>(null);
+  const previousAccountingDate = useRef(currentAccountingPeriod?.date);
 
   useEffect(() => {
-    if (!voucher && currentAccountingPeriod?.date) setVoucherDate(currentAccountingPeriod.date);
-  }, [voucher, currentAccountingPeriod?.date]);
+    const date = currentAccountingPeriod?.date;
+    if (!voucher && isActive && date && date !== previousAccountingDate.current) setVoucherDate(date);
+    previousAccountingDate.current = date;
+  }, [voucher, isActive, currentAccountingPeriod?.date]);
 
   useEffect(() => {
+    if (!isActive) return;
+    let active = true;
     void Promise.all([window.openAccountancy.listVoucherAccounts(), window.openAccountancy.listChartAccounts()])
-      .then(([voucherAccounts, chart]) => { setAccounts(voucherAccounts); setChartAccounts(chart); })
-      .catch((error: unknown) => setMessage(`读取科目失败：${error instanceof Error ? error.message : String(error)}`));
-  }, []);
+      .then(([voucherAccounts, chart]) => {
+        if (active) { setAccounts(voucherAccounts); setChartAccounts(chart); }
+      })
+      .catch((error: unknown) => {
+        if (active) setMessage(`读取科目失败：${error instanceof Error ? error.message : String(error)}`);
+      });
+    return () => { active = false; };
+  }, [isActive]);
 
   const debitCents = lines.reduce((total, line) => total + amountInCents(line.debit), 0);
   const creditCents = lines.reduce((total, line) => total + amountInCents(line.credit), 0);

@@ -125,6 +125,7 @@ export interface AppShellState {
   appName: string;
   version: string;
   hasOpenedBookset: boolean;
+  activeBooksetId: number | null;
   activeBooksetLabel: string;
   currentAccountingPeriod: CurrentAccountingPeriod | null;
   todoItems: TodoItem[];

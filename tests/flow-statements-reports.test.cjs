@@ -13,7 +13,8 @@ function setup(standard) {
   ensureBooksetSettingsSchema(db);
   ensureVoucherSchema(db, loadStandardSubjects(standard));
   db.prepare(`INSERT INTO fiscal_periods (fiscal_year,period_no,start_date,end_date) VALUES
-    (2026,1,'2026-01-01','2026-01-31'), (2026,2,'2026-02-01','2026-02-28')`).run();
+    (2026,1,'2026-01-01','2026-01-31'), (2026,2,'2026-02-01','2026-02-28'),
+    (2026,3,'2026-03-01','2026-03-31'), (2026,4,'2026-04-01','2026-04-30')`).run();
   return db;
 }
 
@@ -29,11 +30,28 @@ test("small enterprise income uses posted period and fiscal-year movements", () 
     voucher(db, "2026-01-01", "posted", [["5001", 0, 100], ["1001", 100, 0]]);
     voucher(db, "2026-02-01", "posted", [["5001", 0, 40], ["1001", 40, 0]]);
     voucher(db, "2026-02-02", "draft", [["5001", 0, 500], ["1001", 500, 0]]);
-    const report = createFlowStatement(db, 1, "income", { year: 2026, periodNo: 2 });
+    const report = createFlowStatement(db, 1, "income", { from: { year: 2026, periodNo: 2 }, to: { year: 2026, periodNo: 2 } });
     assert.equal(report.data.first.revenue, "140.00");
     assert.equal(report.data.second.revenue, "40.00");
     assert.ok(report.manual.first.includes("consumptionTax"));
     assert.ok(!report.manual.first.includes("revenue"));
+  } finally { db.close(); }
+});
+
+test("small enterprise custom ranges aggregate the selected periods and persist independently", () => {
+  const db = setup("SBE_2011");
+  try {
+    voucher(db, "2026-01-01", "posted", [["5001", 0, 100], ["1001", 100, 0]]);
+    voucher(db, "2026-02-01", "posted", [["5001", 0, 40], ["1001", 40, 0]]);
+    const range = { from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 2 } };
+    const report = createFlowStatement(db, 1, "income", range);
+    assert.equal(report.data.first.revenue, "140.00");
+    assert.equal(report.data.second.revenue, "140.00");
+    assert.deepEqual(getFlowStatement(db, 1, "income", range).range, range);
+    const february = createFlowStatement(db, 1, "income", {
+      from: { year: 2026, periodNo: 2 }, to: { year: 2026, periodNo: 2 }
+    });
+    assert.equal(february.data.second.revenue, "40.00");
   } finally { db.close(); }
 });
 
@@ -42,7 +60,7 @@ test("ambiguous profit transfers remain manual instead of being mistaken for zer
   try {
     voucher(db, "2026-01-01", "posted", [["5001", 0, 100], ["1001", 100, 0]]);
     voucher(db, "2026-01-02", "posted", [["5001", 100, 0], ["3103", 0, 100]]);
-    const report = createFlowStatement(db, 1, "income", { year: 2026, periodNo: 1 });
+    const report = createFlowStatement(db, 1, "income", { from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 } });
     assert.equal(report.data.first.revenue, "");
     assert.ok(report.manual.first.includes("revenue"));
   } finally { db.close(); }
@@ -53,9 +71,46 @@ test("general enterprise income compares the preceding accounting period", () =>
   try {
     voucher(db, "2026-01-01", "posted", [["6001", 0, 100], ["1001", 100, 0]]);
     voucher(db, "2026-02-01", "posted", [["6001", 0, 40], ["1001", 40, 0]]);
-    const report = createFlowStatement(db, 1, "income", { year: 2026, periodNo: 2 });
+    const report = createFlowStatement(db, 1, "income", { from: { year: 2026, periodNo: 2 }, to: { year: 2026, periodNo: 2 } });
     assert.equal(report.data.first.revenue, "40.00");
     assert.equal(report.data.second.revenue, "100.00");
+  } finally { db.close(); }
+});
+
+test("general enterprise ranges compare an equal-length preceding range", () => {
+  const db = setup("ASBE_2006");
+  try {
+    for (const [date, amount] of [["2026-01-01", 100], ["2026-02-01", 40], ["2026-03-01", 60], ["2026-04-01", 80]]) {
+      voucher(db, date, "posted", [["6001", 0, amount], ["1001", amount, 0]]);
+    }
+    const report = createFlowStatement(db, 1, "income", {
+      from: { year: 2026, periodNo: 3 }, to: { year: 2026, periodNo: 4 }
+    });
+    assert.equal(report.data.first.revenue, "140.00");
+    assert.equal(report.data.second.revenue, "140.00");
+  } finally { db.close(); }
+});
+
+test("legacy single-period statements migrate and remain available as one-period ranges", () => {
+  const db = setup("ASBE_2006");
+  try {
+    const entries = require("../dist/electron/common/flowStatements.js").flowStatementTemplates.income.ASBE_2006.items
+      .filter((entry) => !entry.heading);
+    const blank = Object.fromEntries(entries.map((entry) => [entry.id, ""]));
+    db.exec(`CREATE TABLE flow_statement_reports (
+      kind TEXT NOT NULL, fiscal_year INTEGER NOT NULL, period_no INTEGER NOT NULL,
+      standard TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL,
+      data_json TEXT NOT NULL, manual_json TEXT NOT NULL, PRIMARY KEY(kind, fiscal_year, period_no))`);
+    db.prepare("INSERT INTO flow_statement_reports VALUES ('income',2026,1,'ASBE_2006','draft',3,?,?)")
+      .run(JSON.stringify({ number: "旧报表", first: blank, second: blank }), JSON.stringify({ first: [], second: [] }));
+    const report = getFlowStatement(db, 1, "income", {
+      from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 }
+    });
+    assert.equal(report.data.number, "旧报表");
+    assert.equal(report.revision, 3);
+    assert.deepEqual(report.range, {
+      from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 }
+    });
   } finally { db.close(); }
 });
 
@@ -64,7 +119,7 @@ test("period settings treat either report type as a use of the period", () => {
     const db = setup("SBE_2011");
     try {
       db.prepare("INSERT INTO fiscal_periods (fiscal_year,period_no,start_date,end_date) VALUES (2099,1,'2099-01-01','2099-01-31')").run();
-      createFlowStatement(db, 1, kind, { year: 2099, periodNo: 1 });
+      createFlowStatement(db, 1, kind, { from: { year: 2099, periodNo: 1 }, to: { year: 2099, periodNo: 1 } });
       assert.equal(getBooksetSettings(db).periods.items.find((item) => item.year === 2099).used, true);
       assert.match(updateFiscalPeriod(db, { year: 2099, periodNo: 1, startDate: "2099-01-02", endDate: "2099-01-31" }).message, /已有报表/);
     } finally { db.close(); }
@@ -75,7 +130,7 @@ for (const standard of ["SBE_2011", "ASBE_2006"]) for (const kind of ["income", 
   test(`${standard} ${kind}: saved drafts, final lock, and reopening`, () => {
     const db = setup(standard);
     try {
-      const period = { year: 2026, periodNo: 1 };
+      const period = { from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 } };
       const draft = createFlowStatement(db, 3, kind, period);
       if (kind === "cashflow") assert.ok(draft.manual.first.includes("salesCash"));
       assert.throws(() => saveFlowStatement(db, draft, true), /请填写有效金额/);
@@ -88,6 +143,31 @@ for (const standard of ["SBE_2011", "ASBE_2006"]) for (const kind of ["income", 
       assert.equal(reopened.status, "draft");
       assert.deepEqual(reopened.data, final.data);
       assert.throws(() => saveFlowStatement(db, draft, false), /已被修改/);
+    } finally { db.close(); }
+  });
+}
+
+for (const kind of ["income", "cashflow"]) {
+  test(`${kind} recalculates both columns and persists calculated totals`, () => {
+    const db = setup("SBE_2011");
+    try {
+      const period = { from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 } };
+      const report = createFlowStatement(db, 1, kind, period);
+      for (const column of [report.data.first, report.data.second]) {
+        for (const id of Object.keys(column)) column[id] = "0.00";
+      }
+      if (kind === "income") {
+        Object.assign(report.data.first, { revenue: "100.00", cost: "20.00", netProfit: "999.00" });
+        Object.assign(report.data.second, { revenue: "50.00", cost: "10.00", netProfit: "999.00" });
+      } else {
+        Object.assign(report.data.first, { salesCash: "100.00", purchasesCash: "20.00", closingCash: "999.00" });
+        Object.assign(report.data.second, { salesCash: "50.00", purchasesCash: "10.00", closingCash: "999.00" });
+      }
+      const total = kind === "income" ? "netProfit" : "closingCash";
+      const saved = saveFlowStatement(db, report, true);
+      assert.equal(saved.data.first[total], "80.00");
+      assert.equal(saved.data.second[total], "40.00");
+      assert.equal(getFlowStatement(db, 1, kind, period).data.first[total], "80.00");
     } finally { db.close(); }
   });
 }

@@ -31,6 +31,7 @@ export interface BalanceSheetReport {
   revision: number;
   data: BalanceSheetData;
   manual: string[];
+  priorManual: string[];
 }
 
 export function parseBalanceSheetAmount(value: string): number | null {
@@ -210,18 +211,29 @@ export function calculateBalanceSheetTotals(
   values: Readonly<Record<string, number | null>>
 ): Record<string, number | null> {
   const result: Record<string, number | null> = { ...values };
-  for (const entry of [...template.assets, ...template.liabilities]) {
-    if (!entry.formula) continue;
+  const formulas = new Map([...template.assets, ...template.liabilities]
+    .filter((entry) => entry.formula).map((entry) => [entry.id, entry]));
+  const pending = new Set<string>();
+  const computed = new Set<string>();
+  const calculate = (id: string): number | null | undefined => {
+    const entry = formulas.get(id);
+    if (!entry?.formula || computed.has(id)) return result[id];
+    if (pending.has(id)) throw new Error("报表公式存在循环引用。");
+    pending.add(id);
     let amount = 0;
     let complete = true;
     for (const [id, sign] of entry.formula) {
-      const value = result[id];
+      const value = calculate(id);
       if (value === null || value === undefined) { complete = false; break; }
       if (!Number.isSafeInteger(value)) throw new Error("资产负债表金额无效或超出计算范围。");
       amount += sign * value;
       if (!Number.isSafeInteger(amount)) throw new Error("资产负债表金额超出计算范围。");
     }
     result[entry.id] = complete ? amount : null;
-  }
+    pending.delete(id);
+    computed.add(id);
+    return result[id];
+  };
+  for (const id of formulas.keys()) calculate(id);
   return result;
 }

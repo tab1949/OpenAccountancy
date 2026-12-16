@@ -125,3 +125,72 @@ test("finalization rejects totals that exceed the safe amount range", () => {
     assert.equal(getBalanceSheet(db, 1, { year: 2026, periodNo: 1 }).status, "draft");
   } finally { db.close(); }
 });
+
+test("both balance sheet columns recalculate and persist totals instead of accepting overrides", () => {
+  const db = setup("SBE_2011");
+  try {
+    const period = { year: 2026, periodNo: 1 };
+    const report = complete(createBalanceSheet(db, 1, period));
+    Object.assign(report.data.current, { cash: "10.00", fixedCost: "20.00", depreciation: "5.00",
+      fixedNet: "999.00", assetsTotal: "999.00" });
+    Object.assign(report.data.prior, { cash: "3.00", fixedCost: "8.00", depreciation: "2.00",
+      fixedNet: "999.00", assetsTotal: "999.00" });
+    const saved = saveBalanceSheet(db, report, true);
+    assert.equal(saved.data.current.fixedNet, "15.00");
+    assert.equal(saved.data.current.assetsTotal, "25.00");
+    assert.equal(saved.data.prior.assetsTotal, "9.00");
+    assert.equal(getBalanceSheet(db, 1, period).data.current.assetsTotal, "25.00");
+  } finally { db.close(); }
+});
+
+test("legacy draft totals are recalculated without changing previously finalized statements", () => {
+  const db = setup("SBE_2011");
+  try {
+    const period = { year: 2026, periodNo: 1 };
+    const report = complete(createBalanceSheet(db, 1, period));
+    report.data.current.assetsTotal = "999.00";
+    db.prepare("UPDATE balance_sheet_reports SET data_json=? WHERE fiscal_year=2026 AND period_no=1")
+      .run(JSON.stringify(report.data));
+    assert.equal(getBalanceSheet(db, 1, period).data.current.assetsTotal, "20.25");
+    db.prepare("UPDATE balance_sheet_reports SET status='final' WHERE fiscal_year=2026 AND period_no=1").run();
+    const legacy = getBalanceSheet(db, 1, period);
+    assert.equal(legacy.data.current.assetsTotal, "999.00");
+    assert.equal(reopenBalanceSheet(db, legacy).data.current.assetsTotal, "20.25");
+  } finally { db.close(); }
+});
+
+test("manual prior-year amounts remain editable after saving, while sourced prior amounts are marked automatic", () => {
+  const db = setup("SBE_2011");
+  try {
+    const period = { year: 2027, periodNo: 1 };
+    const report = createBalanceSheet(db, 1, period);
+    assert.ok(report.priorManual.includes("cash"));
+    report.data.prior.cash = "15.00";
+    saveBalanceSheet(db, report, false);
+    const reloaded = getBalanceSheet(db, 1, period);
+    assert.equal(reloaded.data.prior.cash, "15.00");
+    assert.ok(reloaded.priorManual.includes("cash"));
+
+    const priorPeriod = { year: 2026, periodNo: 2 };
+    const previous = complete(createBalanceSheet(db, 1, priorPeriod));
+    saveBalanceSheet(db, previous, true);
+    assert.ok(getBalanceSheet(db, 1, period).priorManual.includes("cash"));
+    assert.deepEqual(getBalanceSheet(db, 1, priorPeriod).priorManual, []);
+  } finally { db.close(); }
+});
+
+test("legacy prior-year provenance preserves values that differ from the available automatic source", () => {
+  const db = setup("SBE_2011");
+  try {
+    const period = { year: 2026, periodNo: 1 };
+    const report = createBalanceSheet(db, 1, period);
+    report.data.prior.cash = "5.00";
+    db.prepare("UPDATE balance_sheet_reports SET data_json=?, manual_json=? WHERE fiscal_year=2026 AND period_no=1")
+      .run(JSON.stringify(report.data), JSON.stringify(report.manual));
+    const loaded = getBalanceSheet(db, 1, period);
+    assert.ok(loaded.priorManual.includes("cash"));
+    assert.ok(!loaded.priorManual.includes("shortInvestment"));
+    saveBalanceSheet(db, loaded, false);
+    assert.ok(getBalanceSheet(db, 1, period).priorManual.includes("cash"));
+  } finally { db.close(); }
+});

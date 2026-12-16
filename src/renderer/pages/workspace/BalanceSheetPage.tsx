@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { ResizableTable } from "../../components/ResizableTable";
 import type { ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
+import { formatPeriodRange } from "../../../common/accountingPeriod";
 import {
   balanceSheetRows, balanceSheetTemplates, recalculateBalanceSheet,
   type BalanceSheetItem, type BalanceSheetReport, type BalanceSheetStandard
 } from "../../../common/balanceSheet";
-import type { BooksetSettings, PeriodKey } from "../../../common/contracts";
+import type { BooksetSettings, PeriodKey, PeriodRange } from "../../../common/contracts";
 import type { ShellContextState } from "../types";
 
 function periodKey(period: PeriodKey): string { return `${period.year}:${period.periodNo}`; }
@@ -14,11 +15,15 @@ function parsePeriod(value: string): PeriodKey {
   const [year, periodNo] = value.split(":").map(Number);
   return { year: year!, periodNo: periodNo! };
 }
+function comparePeriods(left: PeriodKey, right: PeriodKey): number {
+  return left.year - right.year || left.periodNo - right.periodNo;
+}
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 
 export function BalanceSheetPage(): ReactElement {
   const { shellState } = useOutletContext<ShellContextState>();
   const [settings, setSettings] = useState<BooksetSettings | null>(null);
+  const [fromPeriod, setFromPeriod] = useState("");
   const [period, setPeriod] = useState("");
   const [report, setReport] = useState<BalanceSheetReport | null>(null);
   const [editing, setEditing] = useState(false);
@@ -33,6 +38,7 @@ export function BalanceSheetPage(): ReactElement {
   useEffect(() => {
     let active = true;
     setSettings(null);
+    setFromPeriod("");
     setPeriod("");
     setReport(null);
     setEditing(false);
@@ -92,10 +98,11 @@ export function BalanceSheetPage(): ReactElement {
     return true;
   };
   const change = (column: "current" | "prior", entry: BalanceSheetItem, value: string): void => {
-    if (!report || report.status !== "draft") return;
+    if (!report || report.status !== "draft" || entry.formula ||
+        !(column === "current" ? report.manual : report.priorManual).includes(entry.id)) return;
     let values = { ...report.data[column], [entry.id]: value };
     try {
-      if (!entry.formula) values = recalculateBalanceSheet(standard, values);
+      values = recalculateBalanceSheet(standard, values);
       save({ ...report, data: { ...report.data, [column]: values } });
     } catch (error) {
       unsaved.current = true;
@@ -107,6 +114,13 @@ export function BalanceSheetPage(): ReactElement {
   const selectPeriod = (value: string): void => {
     if (dirty) { setMessage("草稿尚未保存，请先重试保存。"); return; }
     setPeriod(value);
+    if (value && fromPeriod && comparePeriods(parsePeriod(fromPeriod), parsePeriod(value)) > 0) setFromPeriod(value);
+  };
+  const selectStartPeriod = (value: string): void => {
+    if (dirty) { setMessage("草稿尚未保存，请先重试保存。"); return; }
+    setFromPeriod(value);
+    if (!value) setPeriod("");
+    if (value && period && comparePeriods(parsePeriod(value), parsePeriod(period)) > 0) setPeriod(value);
   };
   const create = async (): Promise<void> => {
     if (!period) return;
@@ -137,7 +151,9 @@ export function BalanceSheetPage(): ReactElement {
     if (dirty) { setMessage("草稿尚未保存，请先修正并保存后再导出。"); return; }
     setBusy(true);
     try {
-      const result = await window.openAccountancy.exportBalanceSheet({ year: report.year, periodNo: report.periodNo }, report.booksetId, format);
+      if (!fromPeriod || !period) return;
+      const result = await window.openAccountancy.exportBalanceSheet(
+        { from: parsePeriod(fromPeriod), to: parsePeriod(period) }, report.booksetId, format);
       setMessage(result.message);
     } catch (error) { setMessage(`导出失败：${errorText(error)}`); }
     finally { setBusy(false); }
@@ -157,27 +173,39 @@ export function BalanceSheetPage(): ReactElement {
     if (!entry) return [0, 1, 2, 3].map((index) => <td key={`${side}-${index}`} />);
     if (entry.heading) return [<td key={`${side}-line`} />, <td key={`${side}-heading`}>{entry.label}</td>,
       ...[2, 3].map((index) => <td key={`${side}-${index}`} />)];
-    const manual = report?.manual.includes(entry.id) ?? false;
     return [
-      <td key={`${side}-line`} className="table-number">{entry.line}</td>, <td key={`${side}-label`}>{entry.label}</td>,
+      <td key={`${side}-line`} className="table-number">{entry.line}</td>,
+      <td key={`${side}-label`} className={entry.formula ? "statement-calculated" : undefined}>{entry.label}</td>,
       ...(["current", "prior"] as const).map((column) => {
         const value = report?.data[column][entry.id] ?? "";
-        const requiresInput = Boolean(report && (column === "current" ? manual : value === ""));
-        return <td key={`${side}-${column}`} className={`table-number${requiresInput ? " balance-sheet-manual" : ""}`}>
+        const requiresInput = Boolean(!entry.formula && report &&
+          (column === "current" ? report.manual : report.priorManual).includes(entry.id));
+        return <td key={`${side}-${column}`} className={`table-number${entry.formula ? " statement-calculated" : requiresInput ? " balance-sheet-manual" : ""}`}>
           {editing && report?.status === "draft"
             ? <input aria-label={`${entry.label} ${column === "current" ? "期末余额" : template.priorLabel}`}
-                value={value} inputMode="decimal" onChange={(event) => change(column, entry, event.target.value)} />
+                value={value} inputMode="decimal" disabled={!requiresInput}
+                onChange={(event) => change(column, entry, event.target.value)} />
             : value}
         </td>;
       })
     ];
   };
+  const periods = settings?.periods.items ?? [];
+  const from = fromPeriod ? parsePeriod(fromPeriod) : null;
+  const selectedEnd = periods.find((item) => periodKey(item) === period);
+  const range: PeriodRange | null = from && selectedEnd
+    ? { from, to: { year: selectedEnd.year, periodNo: selectedEnd.periodNo } }
+    : null;
 
   return <section className="panel balance-sheet-page" ref={panel}>
     <h2>资产负债表</h2>
     <div className="ledger-filters">
-      <label>会计期间<select value={period} disabled={busy} onChange={(event) => selectPeriod(event.target.value)}>
-        <option value="">请选择</option>{settings?.periods.items.map((item) =>
+      <label>起始期间<select value={fromPeriod} disabled={busy} onChange={(event) => selectStartPeriod(event.target.value)}>
+        <option value="">请选择</option>{periods.filter((item) => !period || comparePeriods(item, parsePeriod(period)) <= 0).map((item) =>
+          <option key={periodKey(item)} value={periodKey(item)}>{item.year}年{String(item.periodNo).padStart(2, "0")}期</option>)}
+      </select></label>
+      <label>结束期间<select value={period} disabled={busy || !from} onChange={(event) => selectPeriod(event.target.value)}>
+        <option value="">请选择</option>{periods.filter((item) => !from || comparePeriods(item, from) >= 0).map((item) =>
           <option key={periodKey(item)} value={periodKey(item)}>{item.year}年{String(item.periodNo).padStart(2, "0")}期</option>)}
       </select></label>
       {period && !report && !busy && !message.startsWith("读取报表失败") &&
@@ -201,11 +229,15 @@ export function BalanceSheetPage(): ReactElement {
       ? <input aria-label="表格编号" maxLength={100} value={report.data.number}
           onChange={(event) => save({ ...report, data: { ...report.data, number: event.target.value } })} />
       : report?.data.number ?? template.title}</label>
-      {"　"}编制单位：{settings?.identity.companyName ?? ""}　日期：{settings?.periods.items.find((item) => periodKey(item) === period)?.endDate ?? ""}</p>
+      {"　"}编制单位：{settings?.identity.companyName ?? ""}　{range ? `期间：${formatPeriodRange(range)}　` : ""}
+      日期：{selectedEnd?.endDate ?? ""}</p>
     <div className="voucher-result-scroll"><ResizableTable className="voucher-result-table balance-sheet-table">
       <thead><tr>{["行次", "资产", "期末余额", template.priorLabel, "行次", "负债和所有者权益（或股东权益）", "期末余额", template.priorLabel]
         .map((label, index) => <th key={`${label}-${index}`}>{label}</th>)}</tr></thead>
-      <tbody>{balanceSheetRows(standard).map(({ asset, liability }, index) => <tr key={index}>{cells(asset, "asset")}{cells(liability, "liability")}</tr>)}</tbody>
+      <tbody>{balanceSheetRows(standard).map(({ asset, liability }, index) =>
+        <tr key={index}>
+          {cells(asset, "asset")}{cells(liability, "liability")}
+        </tr>)}</tbody>
     </ResizableTable></div>
   </section>;
 }

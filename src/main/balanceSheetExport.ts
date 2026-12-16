@@ -9,17 +9,17 @@ function escapeHtml(value: string): string {
 }
 
 export async function exportBalanceSheet(
-  report: BalanceSheetReport, company: string, currency: string, date: string,
+  report: BalanceSheetReport, company: string, currency: string, period: string, date: string,
   format: "pdf" | "xlsx", owner?: BrowserWindow
 ): Promise<OperationResult> {
   if (format !== "pdf" && format !== "xlsx") throw new Error("导出格式无效。");
-  const options = { defaultPath: `资产负债表-${report.year}-${String(report.periodNo).padStart(2, "0")}.${format}`,
+  const options = { defaultPath: `资产负债表-${period}.${format}`,
     filters: [{ name: format.toUpperCase(), extensions: [format] }] };
   const choice = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
   if (choice.canceled || !choice.filePath) return { ok: false, message: "已取消导出。" };
   const path = choice.filePath.toLowerCase().endsWith(`.${format}`) ? choice.filePath : `${choice.filePath}.${format}`;
   const template = balanceSheetTemplates[report.standard];
-  const subtitle = `编制单位：${company}　日期：${date}　单位：${currency}`;
+  const subtitle = `编制单位：${company}　期间：${period}　日期：${date}　单位：${currency}`;
   const header = ["行次", "资产", "期末余额", template.priorLabel, "行次", "负债和所有者权益（或股东权益）", "期末余额", template.priorLabel];
   const rows = balanceSheetRows(report.standard).map(({ asset, liability }) => [asset, liability].flatMap((entry) => {
     if (!entry) return ["", "", "", ""];

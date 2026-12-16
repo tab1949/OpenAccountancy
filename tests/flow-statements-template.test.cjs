@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { flowStatementTemplates, recalculateFlowStatement, parseEarningsPerShare } = require("../dist/electron/common/flowStatements.js");
+const { formatPeriodRange } = require("../dist/electron/common/accountingPeriod.js");
 
 function emptyInputs(template) {
   return Object.fromEntries(template.items.filter((entry) => !entry.heading && !entry.formula).map((entry) => [entry.id, "0.00"]));
@@ -10,7 +11,16 @@ test("small enterprise statements preserve the prescribed item line numbers", ()
   const template = flowStatementTemplates.cashflow.SBE_2011;
   assert.deepEqual(template.items.filter((entry) => !entry.heading).map((entry) => entry.line),
     Array.from({ length: 22 }, (_, index) => index + 1));
-  assert.deepEqual(template.columns, ["本年累计金额", "本月金额"]);
+  assert.deepEqual(template.columns, ["本年累计金额", "本期金额"]);
+});
+
+test("period labels omit the range separator when both ends are the same period", () => {
+  assert.equal(formatPeriodRange({
+    from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 }
+  }), "2026年01期");
+  assert.equal(formatPeriodRange({
+    from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 3 }
+  }), "2026年01期至2026年03期");
 });
 
 test("income section rows have no line numbers and remaining items are numbered consecutively", () => {
@@ -52,14 +62,23 @@ test("cash flow subtotals preserve signs and propagate incomplete inputs", () =>
   assert.equal(result.closingCash, "");
 });
 
-test("general enterprise comprehensive income includes signed impairment losses only once", () => {
+test("general enterprise comprehensive income sums its component categories and signed impairment losses", () => {
   const template = flowStatementTemplates.income.ASBE_2006;
   const values = emptyInputs(template);
-  Object.assign(values, { revenue: "100.00", cost: "40.00", creditImpairment: "-5.00", incomeTax: "10.00", otherComprehensive: "2.00" });
-  const result = recalculateFlowStatement(template, values);
+  Object.assign(values, { revenue: "100.00", cost: "40.00", creditImpairment: "-5.00", incomeTax: "10.00",
+    definedBenefit: "3.00", cashHedge: "-1.00" });
+  let result = recalculateFlowStatement(template, values);
   assert.equal(result.operatingProfit, "55.00");
   assert.equal(result.netProfit, "45.00");
+  assert.equal(result.nonReclassifiable, "3.00");
+  assert.equal(result.reclassifiable, "-1.00");
+  assert.equal(result.otherComprehensive, "2.00");
   assert.equal(result.comprehensive, "47.00");
+  values.cashHedge = "";
+  result = recalculateFlowStatement(template, values);
+  assert.equal(result.reclassifiable, "");
+  assert.equal(result.otherComprehensive, "");
+  assert.equal(result.comprehensive, "");
 });
 
 test("earnings per share accepts four decimal places without rounding", () => {

@@ -404,6 +404,11 @@ export interface PeriodKey {
   periodNo: number;
 }
 
+export interface PeriodRange {
+  from: PeriodKey;
+  to: PeriodKey;
+}
+
 export type LedgerKind = "general" | "subsidiary" | "journal" | "trial-balance";
 
 export type CashierJournal = "cash" | "bank";
@@ -548,13 +553,13 @@ export interface OpenAccountancyApi {
   saveBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport, final: boolean) =>
     { ok: boolean; message: string; report?: import("./balanceSheet").BalanceSheetReport };
   reopenBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport) => Promise<import("./balanceSheet").BalanceSheetReport>;
-  getFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodKey) => Promise<import("./flowStatements").FlowStatementReport | null>;
-  createFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodKey) => Promise<import("./flowStatements").FlowStatementReport>;
+  getFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange) => Promise<import("./flowStatements").FlowStatementReport | null>;
+  createFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange) => Promise<import("./flowStatements").FlowStatementReport>;
   saveFlowStatement: (report: import("./flowStatements").FlowStatementReport, final: boolean) =>
     { ok: boolean; message: string; report?: import("./flowStatements").FlowStatementReport };
   reopenFlowStatement: (report: import("./flowStatements").FlowStatementReport) => Promise<import("./flowStatements").FlowStatementReport>;
-  exportFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") => Promise<OperationResult>;
-  exportBalanceSheet: (period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") => Promise<OperationResult>;
+  exportFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") => Promise<OperationResult>;
+  exportBalanceSheet: (period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") => Promise<OperationResult>;
   getCarryForwardAccounts: (year: number, periodNo: number) => Promise<CarryForwardAccountsResult>;
   generateCarryForwardVouchers: (payload: GenerateCarryForwardPayload) => Promise<CarryForwardMutationResult>;
   exportLedger: (query: LedgerQuery, format: LedgerExportFormat) => Promise<OperationResult>;

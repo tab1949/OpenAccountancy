@@ -4,7 +4,7 @@ import {
   type FlowStatementColumn, type FlowStatementData, type FlowStatementKind, type FlowStatementReport
 } from "../common/flowStatements";
 import { formatBalanceSheetAmount, parseBalanceSheetAmount, type BalanceSheetStandard } from "../common/balanceSheet";
-import type { PeriodKey, TrialBalanceRow, VoucherLineInput } from "../common/contracts";
+import type { PeriodKey, PeriodRange, TrialBalanceRow, VoucherLineInput } from "../common/contracts";
 import { listChartAccounts } from "./chartAccounts";
 import { queryLedger } from "./ledgers";
 
@@ -27,10 +27,33 @@ interface PeriodRow { fiscal_year: number; period_no: number; start_date: string
 interface StoredRow { standard: BalanceSheetStandard; status: "draft" | "final"; revision: number; data_json: string; manual_json: string }
 
 function schema(db: Database.Database): void {
-  db.exec(`CREATE TABLE IF NOT EXISTS flow_statement_reports (
-    kind TEXT NOT NULL CHECK(kind IN ('income','cashflow')), fiscal_year INTEGER NOT NULL, period_no INTEGER NOT NULL,
-    standard TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','final')), revision INTEGER NOT NULL,
-    data_json TEXT NOT NULL, manual_json TEXT NOT NULL, PRIMARY KEY(kind, fiscal_year, period_no))`);
+  const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='flow_statement_reports'").get();
+  if (!table) {
+    db.exec(`CREATE TABLE flow_statement_reports (
+      kind TEXT NOT NULL CHECK(kind IN ('income','cashflow')),
+      from_year INTEGER NOT NULL, from_period_no INTEGER NOT NULL,
+      fiscal_year INTEGER NOT NULL, period_no INTEGER NOT NULL,
+      standard TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','final')), revision INTEGER NOT NULL,
+      data_json TEXT NOT NULL, manual_json TEXT NOT NULL,
+      PRIMARY KEY(kind, from_year, from_period_no, fiscal_year, period_no))`);
+    return;
+  }
+  const columns = db.pragma("table_info(flow_statement_reports)") as Array<{ name: string }>;
+  if (columns.some((column) => column.name === "from_year")) return;
+  db.transaction(() => {
+    db.exec(`ALTER TABLE flow_statement_reports RENAME TO flow_statement_reports_legacy;
+      CREATE TABLE flow_statement_reports (
+        kind TEXT NOT NULL CHECK(kind IN ('income','cashflow')),
+        from_year INTEGER NOT NULL, from_period_no INTEGER NOT NULL,
+        fiscal_year INTEGER NOT NULL, period_no INTEGER NOT NULL,
+        standard TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','final')), revision INTEGER NOT NULL,
+        data_json TEXT NOT NULL, manual_json TEXT NOT NULL,
+        PRIMARY KEY(kind, from_year, from_period_no, fiscal_year, period_no));
+      INSERT INTO flow_statement_reports
+        SELECT kind, fiscal_year, period_no, fiscal_year, period_no, standard, status, revision, data_json, manual_json
+        FROM flow_statement_reports_legacy;
+      DROP TABLE flow_statement_reports_legacy;`);
+  })();
 }
 
 function standardFor(db: Database.Database): BalanceSheetStandard {
@@ -51,6 +74,14 @@ function periodFor(db: Database.Database, period: PeriodKey): PeriodRow {
   return row;
 }
 
+function rangeFor(db: Database.Database, range: PeriodRange): { from: PeriodRow; to: PeriodRow } {
+  if (!range || !range.from || !range.to) throw new Error("起止会计期间无效。");
+  const from = periodFor(db, range.from);
+  const to = periodFor(db, range.to);
+  if (from.start_date > to.start_date) throw new Error("请选择有效的起止会计期间。");
+  return { from, to };
+}
+
 function validateData(kind: FlowStatementKind, standard: BalanceSheetStandard, data: FlowStatementData, final: boolean): void {
   if (!data || typeof data.number !== "string" || data.number.length > 100) throw new Error("报表编号无效。");
   const template = flowStatementTemplates[kind][standard];
@@ -67,20 +98,27 @@ function validateData(kind: FlowStatementKind, standard: BalanceSheetStandard, d
   }
 }
 
-export function getFlowStatement(db: Database.Database, booksetId: number, kind: FlowStatementKind, period: PeriodKey): FlowStatementReport | null {
+export function getFlowStatement(db: Database.Database, booksetId: number, kind: FlowStatementKind, range: PeriodRange): FlowStatementReport | null {
   validateKind(kind);
-  periodFor(db, period);
+  rangeFor(db, range);
   schema(db);
-  const row = db.prepare("SELECT standard,status,revision,data_json,manual_json FROM flow_statement_reports WHERE kind=? AND fiscal_year=? AND period_no=?")
-    .get(kind, period.year, period.periodNo) as StoredRow | undefined;
+  const row = db.prepare(`SELECT standard,status,revision,data_json,manual_json FROM flow_statement_reports
+    WHERE kind=? AND from_year=? AND from_period_no=? AND fiscal_year=? AND period_no=?`)
+    .get(kind, range.from.year, range.from.periodNo, range.to.year, range.to.periodNo) as StoredRow | undefined;
   if (!row) return null;
   if (row.standard !== standardFor(db)) throw new Error("报表准则与账套不一致。");
   const data = JSON.parse(row.data_json) as FlowStatementData;
   validateData(kind, row.standard, data, row.status === "final");
+  if (row.status === "draft") {
+    const template = flowStatementTemplates[kind][row.standard];
+    data.first = recalculateFlowStatement(template, data.first);
+    data.second = recalculateFlowStatement(template, data.second);
+  }
   const manual = JSON.parse(row.manual_json) as Record<FlowStatementColumn, string[]>;
   if (!manual || !Array.isArray(manual.first) || !Array.isArray(manual.second) ||
       [...manual.first, ...manual.second].some((id) => typeof id !== "string")) throw new Error("报表人工标记无效。");
-  return { booksetId, kind, year: period.year, periodNo: period.periodNo, standard: row.standard, status: row.status, revision: row.revision, data, manual };
+  return { booksetId, kind, range, year: range.to.year, periodNo: range.to.periodNo,
+    standard: row.standard, status: row.status, revision: row.revision, data, manual };
 }
 
 function incomeColumn(db: Database.Database, standard: BalanceSheetStandard, from: PeriodRow, to: PeriodRow): {
@@ -125,12 +163,12 @@ function incomeColumn(db: Database.Database, standard: BalanceSheetStandard, fro
   return { values: recalculateFlowStatement(template, values), manual };
 }
 
-export function createFlowStatement(db: Database.Database, booksetId: number, kind: FlowStatementKind, period: PeriodKey): FlowStatementReport {
+export function createFlowStatement(db: Database.Database, booksetId: number, kind: FlowStatementKind, range: PeriodRange): FlowStatementReport {
   validateKind(kind);
-  const selected = periodFor(db, period);
+  const { from: selectedFrom, to: selectedTo } = rangeFor(db, range);
   schema(db);
   return db.transaction((): FlowStatementReport => {
-    if (getFlowStatement(db, booksetId, kind, period)) throw new Error("该期间报表已存在，请重新加载。");
+    if (getFlowStatement(db, booksetId, kind, range)) throw new Error("该期间报表已存在，请重新加载。");
     const standard = standardFor(db);
     const template = flowStatementTemplates[kind][standard];
     const entries = template.items.filter((item) => !item.heading);
@@ -143,53 +181,72 @@ export function createFlowStatement(db: Database.Database, booksetId: number, ki
         .all() as Array<{ key: string; value: string }>;
       const enabled = periodFor(db, { year: Number(meta.find((row) => row.key === "enable_fiscal_year")?.value),
         periodNo: Number(meta.find((row) => row.key === "enable_fiscal_period_no")?.value) });
-      if (selected.start_date < enabled.start_date) throw new Error("会计期间不能早于账套启用期间。");
-      const current = incomeColumn(db, standard, selected, selected);
+      if (selectedFrom.start_date < enabled.start_date) throw new Error("会计期间不能早于账套启用期间。");
+      const current = incomeColumn(db, standard, selectedFrom, selectedTo);
       if (standard === "SBE_2011") {
         const start = db.prepare(`SELECT fiscal_year,period_no,start_date,end_date FROM fiscal_periods
           WHERE fiscal_year=? AND start_date>=? AND start_date<=? ORDER BY start_date LIMIT 1`)
-          .get(period.year, enabled.start_date, selected.start_date) as PeriodRow | undefined;
+          .get(selectedTo.fiscal_year, enabled.start_date, selectedTo.start_date) as PeriodRow | undefined;
         if (!start) throw new Error("无法确定本年起始期间。");
-        const year = incomeColumn(db, standard, start, selected);
+        const year = incomeColumn(db, standard, start, selectedTo);
         first = year.values; manual.first = year.manual;
         second = current.values; manual.second = current.manual;
       } else {
         first = current.values; manual.first = current.manual;
-        const previous = db.prepare(`SELECT fiscal_year,period_no,start_date,end_date FROM fiscal_periods
-          WHERE end_date < ? AND start_date >= ? ORDER BY end_date DESC LIMIT 1`).get(selected.start_date, enabled.start_date) as PeriodRow | undefined;
-        if (previous) { const result = incomeColumn(db, standard, previous, previous); second = result.values; manual.second = result.manual; }
+        const periods = db.prepare(`SELECT fiscal_year,period_no,start_date,end_date FROM fiscal_periods ORDER BY start_date`)
+          .all() as PeriodRow[];
+        const fromIndex = periods.findIndex((period) => period.fiscal_year === selectedFrom.fiscal_year && period.period_no === selectedFrom.period_no);
+        const toIndex = periods.findIndex((period) => period.fiscal_year === selectedTo.fiscal_year && period.period_no === selectedTo.period_no);
+        const previousFrom = periods[fromIndex - (toIndex - fromIndex + 1)];
+        const previousTo = periods[fromIndex - 1];
+        if (previousFrom && previousTo && previousFrom.start_date >= enabled.start_date) {
+          const result = incomeColumn(db, standard, previousFrom, previousTo);
+          second = result.values; manual.second = result.manual;
+        }
       }
     }
     const data = { number: template.number, first, second };
-    db.prepare("INSERT INTO flow_statement_reports VALUES (?,?,?,?,'draft',1,?,?)")
-      .run(kind, period.year, period.periodNo, standard, JSON.stringify(data), JSON.stringify(manual));
-    return { booksetId, kind, year: period.year, periodNo: period.periodNo, standard, status: "draft", revision: 1, data, manual };
+    db.prepare("INSERT INTO flow_statement_reports VALUES (?,?,?,?,?,?,'draft',1,?,?)")
+      .run(kind, range.from.year, range.from.periodNo, range.to.year, range.to.periodNo, standard, JSON.stringify(data), JSON.stringify(manual));
+    return { booksetId, kind, range, year: range.to.year, periodNo: range.to.periodNo,
+      standard, status: "draft", revision: 1, data, manual };
   })();
 }
 
 export function saveFlowStatement(db: Database.Database, report: FlowStatementReport, final: boolean): FlowStatementReport {
   return db.transaction((): FlowStatementReport => {
-    const existing = getFlowStatement(db, report.booksetId, report.kind, { year: report.year, periodNo: report.periodNo });
+    const existing = getFlowStatement(db, report.booksetId, report.kind, report.range);
     if (!existing) throw new Error("报表不存在，请重新加载。");
     if (existing.status === "final") throw new Error("报表已入库，不能修改。");
     if (report.revision !== existing.revision || report.standard !== existing.standard) throw new Error("报表已被修改，请重新加载。");
-    validateData(existing.kind, existing.standard, report.data, final);
+    validateData(existing.kind, existing.standard, report.data, false);
+    const template = flowStatementTemplates[existing.kind][existing.standard];
+    const data = { ...report.data,
+      first: recalculateFlowStatement(template, report.data.first),
+      second: recalculateFlowStatement(template, report.data.second) };
+    validateData(existing.kind, existing.standard, data, final);
     const revision = existing.revision + 1, status = final ? "final" : "draft";
-    db.prepare("UPDATE flow_statement_reports SET status=?,revision=?,data_json=? WHERE kind=? AND fiscal_year=? AND period_no=?")
-      .run(status, revision, JSON.stringify(report.data), report.kind, report.year, report.periodNo);
-    return { ...existing, status, revision, data: report.data };
+    db.prepare(`UPDATE flow_statement_reports SET status=?,revision=?,data_json=?
+      WHERE kind=? AND from_year=? AND from_period_no=? AND fiscal_year=? AND period_no=?`)
+      .run(status, revision, JSON.stringify(data), report.kind, report.range.from.year, report.range.from.periodNo, report.year, report.periodNo);
+    return { ...existing, status, revision, data };
   })();
 }
 
 export function reopenFlowStatement(db: Database.Database, report: FlowStatementReport): FlowStatementReport {
   return db.transaction((): FlowStatementReport => {
-    const existing = getFlowStatement(db, report.booksetId, report.kind, { year: report.year, periodNo: report.periodNo });
+    const existing = getFlowStatement(db, report.booksetId, report.kind, report.range);
     if (!existing) throw new Error("报表不存在，请重新加载。");
     if (report.revision !== existing.revision || report.standard !== existing.standard) throw new Error("报表已被修改，请重新加载。");
     if (existing.status !== "final") throw new Error("报表未入库，请重新加载。");
+    const template = flowStatementTemplates[existing.kind][existing.standard];
+    const data = { ...existing.data,
+      first: recalculateFlowStatement(template, existing.data.first),
+      second: recalculateFlowStatement(template, existing.data.second) };
     const revision = existing.revision + 1;
-    db.prepare("UPDATE flow_statement_reports SET status='draft',revision=? WHERE kind=? AND fiscal_year=? AND period_no=?")
-      .run(revision, report.kind, report.year, report.periodNo);
-    return { ...existing, status: "draft", revision };
+    db.prepare(`UPDATE flow_statement_reports SET status='draft',revision=?
+      WHERE kind=? AND from_year=? AND from_period_no=? AND fiscal_year=? AND period_no=?`)
+      .run(revision, report.kind, report.range.from.year, report.range.from.periodNo, report.year, report.periodNo);
+    return { ...existing, status: "draft", revision, data };
   })();
 }

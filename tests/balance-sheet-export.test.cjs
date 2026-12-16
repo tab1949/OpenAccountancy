@@ -31,11 +31,12 @@ test("draft and final statements export numbered rows and amounts in XLSX and PD
       values.shortBorrowing = "";
       const report = { standard, status, year: 2026, periodNo: 1, data: { number: "自定义 <01>", current: values, prior: { ...values } } };
       destination = path.join(directory, `${standard}-${status}.xlsx`);
-      assert.equal((await exportBalanceSheet(report, "<公司>", "CNY", "2026-01-31", "xlsx")).ok, true);
+      assert.equal((await exportBalanceSheet(report, "<公司>", "CNY", "2026年01期", "2026-01-31", "xlsx")).ok, true);
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.readFile(destination);
       const sheet = workbook.getWorksheet("资产负债表");
       assert.match(sheet.getCell("A2").value, /^自定义 <01>/);
+      assert.match(sheet.getCell("A2").value, /期间：2026年01期.*日期：2026-01-31/);
       assert.deepEqual(["A3", "B3", "E3", "F3"].map((cell) => sheet.getCell(cell).value),
         ["行次", "资产", "行次", "负债和所有者权益（或股东权益）"]);
       assert.equal(sheet.getCell("B4").value, "流动资产：");
@@ -47,7 +48,7 @@ test("draft and final statements export numbered rows and amounts in XLSX and PD
       assert.equal(sheet.getCell("G5").value, "");
       assert.equal(sheet.getCell("C5").numFmt, "0.00");
       destination = path.join(directory, `${standard}-${status}.pdf`);
-      assert.equal((await exportBalanceSheet(report, "<公司>", "CNY", "2026-01-31", "pdf")).ok, true);
+      assert.equal((await exportBalanceSheet(report, "<公司>", "CNY", "2026年01期", "2026-01-31", "pdf")).ok, true);
       assert.equal(fs.readFileSync(destination, "utf8"), "%PDF-test");
       assert.deepEqual(pdfOptions, { printBackground: true, pageSize: "A4", landscape: false });
       assert.match(html, /&lt;公司&gt;/);

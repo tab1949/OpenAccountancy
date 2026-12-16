@@ -9,16 +9,16 @@ function html(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 }
 
-export async function exportFlowStatement(report: FlowStatementReport, company: string, currency: string, date: string,
+export async function exportFlowStatement(report: FlowStatementReport, company: string, currency: string, period: string, date: string,
   format: "pdf" | "xlsx", owner?: BrowserWindow): Promise<OperationResult> {
   if (format !== "pdf" && format !== "xlsx") throw new Error("导出格式无效。");
   const template = flowStatementTemplates[report.kind][report.standard];
-  const options = { defaultPath: `${template.title}-${report.year}-${String(report.periodNo).padStart(2, "0")}.${format}`,
+  const options = { defaultPath: `${template.title}-${period}.${format}`,
     filters: [{ name: format.toUpperCase(), extensions: [format] }] };
   const choice = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
   if (choice.canceled || !choice.filePath) return { ok: false, message: "已取消导出。" };
   const path = choice.filePath.toLowerCase().endsWith(`.${format}`) ? choice.filePath : `${choice.filePath}.${format}`;
-  const subtitle = `${report.data.number}　编制单位：${company}　日期：${date}　单位：${currency}`;
+  const subtitle = `${report.data.number}　编制单位：${company}　期间：${period}　日期：${date}　单位：${currency}`;
   const headers = ["行次", "项目", ...template.columns];
   const rows = template.items.map((entry) => [entry.line ?? "", entry.label,
     entry.heading ? "" : report.data.first[entry.id] ?? "", entry.heading ? "" : report.data.second[entry.id] ?? ""]);

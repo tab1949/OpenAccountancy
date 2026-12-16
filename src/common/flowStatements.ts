@@ -1,4 +1,5 @@
 import { calculateBalanceSheetTotals, formatBalanceSheetAmount, parseBalanceSheetAmount, type BalanceSheetItem, type BalanceSheetStandard } from "./balanceSheet";
+import type { PeriodRange } from "./contracts";
 
 export type FlowStatementKind = "income" | "cashflow";
 export type FlowStatementColumn = "first" | "second";
@@ -19,6 +20,7 @@ export interface FlowStatementData {
 export interface FlowStatementReport {
   booksetId: number;
   kind: FlowStatementKind;
+  range: PeriodRange;
   year: number;
   periodNo: number;
   standard: BalanceSheetStandard;
@@ -94,13 +96,15 @@ const generalIncome = numberedIncome([
   total("netProfit", "四、净利润（净亏损以“-”号填列）", difference(["totalProfit"], ["incomeTax"])),
   item("continuing", "（一）持续经营净利润（净亏损以“-”号填列）"),
   item("discontinued", "（二）终止经营净利润（净亏损以“-”号填列）"),
-  item("otherComprehensive", "五、其他综合收益的税后净额"),
-  item("nonReclassifiable", "（一）不能重分类进损益的其他综合收益"),
+  total("otherComprehensive", "五、其他综合收益的税后净额", plus("nonReclassifiable", "reclassifiable")),
+  total("nonReclassifiable", "（一）不能重分类进损益的其他综合收益",
+    plus("definedBenefit", "equityMethodNonReclass", "otherEquityFairValue", "ownCredit")),
   item("definedBenefit", "1．重新计量设定受益计划变动额"),
   item("equityMethodNonReclass", "2．权益法下不能转损益的其他综合收益"),
   item("otherEquityFairValue", "3．其他权益工具投资公允价值变动"),
   item("ownCredit", "4．企业自身信用风险公允价值变动"),
-  item("reclassifiable", "（二）将重分类进损益的其他综合收益"),
+  total("reclassifiable", "（二）将重分类进损益的其他综合收益",
+    plus("equityMethodReclass", "bondFairValue", "reclassification", "bondCredit", "cashHedge", "translation")),
   item("equityMethodReclass", "1．权益法下可转损益的其他综合收益"),
   item("bondFairValue", "2．其他债权投资公允价值变动"),
   item("reclassification", "3．金融资产重分类计入其他综合收益的金额"),
@@ -168,11 +172,11 @@ const generalCashflow = numbered([
 
 export const flowStatementTemplates: Record<FlowStatementKind, Record<BalanceSheetStandard, FlowStatementTemplate>> = {
   income: {
-    SBE_2011: { title: "利润表", number: "会小企 02 表", columns: ["本年累计金额", "本月金额"], items: smallIncome },
+    SBE_2011: { title: "利润表", number: "会小企 02 表", columns: ["本年累计金额", "本期金额"], items: smallIncome },
     ASBE_2006: { title: "利润表", number: "会企 02 表", columns: ["本期金额", "上期金额"], items: generalIncome }
   },
   cashflow: {
-    SBE_2011: { title: "现金流量表", number: "会小企 03 表", columns: ["本年累计金额", "本月金额"], items: smallCashflow },
+    SBE_2011: { title: "现金流量表", number: "会小企 03 表", columns: ["本年累计金额", "本期金额"], items: smallCashflow },
     ASBE_2006: { title: "现金流量表", number: "会企 03 表", columns: ["本期金额", "上期金额"], items: generalCashflow }
   }
 };

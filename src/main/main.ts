@@ -15,6 +15,7 @@ import { createBalanceSheet, getBalanceSheet, reopenBalanceSheet, saveBalanceShe
 import { exportBalanceSheet } from "./balanceSheetExport";
 import type { BalanceSheetReport } from "../common/balanceSheet";
 import type { FlowStatementKind, FlowStatementReport } from "../common/flowStatements";
+import { formatPeriodRange } from "../common/accountingPeriod";
 import { getFlowStatement, createFlowStatement, saveFlowStatement, reopenFlowStatement } from "./flowStatementReports";
 import { exportFlowStatement } from "./flowStatementExport";
 import {
@@ -61,6 +62,7 @@ import type {
   LedgerExportFormat,
   LedgerQuery,
   PeriodKey,
+  PeriodRange,
   GenerateCarryForwardPayload,
   OpenBooksetByIdPayload,
   RecoverAccountPayload,
@@ -951,7 +953,7 @@ function registerIpcHandlers(): void {
     return result;
   });
 
-  ipcMain.handle("flow-statement:get", (_event, kind: FlowStatementKind, period: PeriodKey) => {
+  ipcMain.handle("flow-statement:get", (_event, kind: FlowStatementKind, period: PeriodRange) => {
     const auth = ensureAuthenticated();
     if (!auth.ok) throw new Error(auth.message);
     if (!openedBookset) throw new Error("请先打开账套。");
@@ -960,7 +962,7 @@ function registerIpcHandlers(): void {
     if (!result) throw new Error("请先打开账套。");
     return result.report;
   });
-  ipcMain.handle("flow-statement:create", (_event, kind: FlowStatementKind, period: PeriodKey) => {
+  ipcMain.handle("flow-statement:create", (_event, kind: FlowStatementKind, period: PeriodRange) => {
     const auth = ensureAuthenticated();
     if (!auth.ok) throw new Error(auth.message);
     if (!openedBookset) throw new Error("请先打开账套。");
@@ -988,7 +990,7 @@ function registerIpcHandlers(): void {
     if (!result) throw new Error("请先打开账套。");
     return result;
   });
-  ipcMain.handle("flow-statement:export", async (_event, kind: FlowStatementKind, period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") => {
+  ipcMain.handle("flow-statement:export", async (_event, kind: FlowStatementKind, period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") => {
     const auth = ensureAuthenticated();
     if (!auth.ok) return auth;
     if (!openedBookset || openedBookset.id !== booksetId) return { ok: false, message: "账套已切换，请重新加载报表。" };
@@ -996,29 +998,35 @@ function registerIpcHandlers(): void {
       const data = withActiveBookset((db) => {
         const report = getFlowStatement(db, booksetId, kind, period);
         const settings = getBooksetSettings(db);
-        const selected = settings.periods.items.find((item) => item.year === period.year && item.periodNo === period.periodNo);
-        if (!report || !selected) throw new Error("报表或会计期间不存在。");
-        return { report, company: settings.identity.companyName, currency: settings.identity.baseCurrency, date: selected.endDate };
+        const from = settings.periods.items.find((item) => item.year === period.from.year && item.periodNo === period.from.periodNo);
+        const to = settings.periods.items.find((item) => item.year === period.to.year && item.periodNo === period.to.periodNo);
+        if (!report || !from || !to) throw new Error("报表或会计期间不存在。");
+        return { report, company: settings.identity.companyName, currency: settings.identity.baseCurrency,
+          periodLabel: formatPeriodRange(period), date: to.endDate };
       });
       if (!data) throw new Error("请先打开账套。");
-      return await exportFlowStatement(data.report, data.company, data.currency, data.date, format, BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined);
+      return await exportFlowStatement(data.report, data.company, data.currency, data.periodLabel, data.date,
+        format, BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined);
     } catch (error) { return { ok: false, message: `导出失败：${error instanceof Error ? error.message : String(error)}` }; }
   });
 
-  ipcMain.handle("balance-sheet:export", async (_event, period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") => {
+  ipcMain.handle("balance-sheet:export", async (_event, period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") => {
     const auth = ensureAuthenticated();
     if (!auth.ok) return auth;
     if (!openedBookset || openedBookset.id !== booksetId) return { ok: false, message: "账套已切换，请重新加载报表。" };
     try {
       const data = withActiveBookset((db) => {
-        const report = getBalanceSheet(db, booksetId, period);
+        const report = getBalanceSheet(db, booksetId, period.to);
         const settings = getBooksetSettings(db);
-        const selected = settings.periods.items.find((item) => item.year === period.year && item.periodNo === period.periodNo);
-        if (!report || !selected) throw new Error("报表或会计期间不存在。");
-        return { report, company: settings.identity.companyName, currency: settings.identity.baseCurrency, date: selected.endDate };
+        const from = settings.periods.items.find((item) => item.year === period.from.year && item.periodNo === period.from.periodNo);
+        const to = settings.periods.items.find((item) => item.year === period.to.year && item.periodNo === period.to.periodNo);
+        if (!report || !from || !to) throw new Error("报表或会计期间不存在。");
+        return { report, company: settings.identity.companyName, currency: settings.identity.baseCurrency,
+          periodLabel: formatPeriodRange(period), date: to.endDate };
       });
       if (!data) throw new Error("请先打开账套。");
-      return await exportBalanceSheet(data.report, data.company, data.currency, data.date, format, BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined);
+      return await exportBalanceSheet(data.report, data.company, data.currency, data.periodLabel, data.date,
+        format, BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined);
     } catch (error) {
       return { ok: false, message: `导出失败：${error instanceof Error ? error.message : String(error)}` };
     }

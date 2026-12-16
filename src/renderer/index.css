@@ -204,6 +204,16 @@ a:hover {
 .flow-statement-table input { box-sizing: border-box; width: 100%; min-width: 0; text-align: right; }
 .flow-statement-table .balance-sheet-manual { background: #fff3bb; }
 
+.balance-sheet-table .statement-calculated,
+.flow-statement-table .statement-calculated,
+.balance-sheet-table .statement-calculated input,
+.flow-statement-table .statement-calculated input,
+.balance-sheet-table input:disabled,
+.flow-statement-table input:disabled {
+	background: #f0f2f4;
+	color: #505d68;
+}
+
 .ledger-row-period {
 	background: #fce8e8;
 }

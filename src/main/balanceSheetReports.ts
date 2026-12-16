@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import {
-  balanceSheetTemplates, calculateBalanceSheetTotals, formatBalanceSheetAmount, parseBalanceSheetAmount,
+  balanceSheetTemplates, calculateBalanceSheetTotals, formatBalanceSheetAmount, parseBalanceSheetAmount, recalculateBalanceSheet,
   type BalanceSheetData, type BalanceSheetReport, type BalanceSheetStandard
 } from "../common/balanceSheet";
 import type { PeriodKey } from "../common/contracts";
@@ -63,6 +63,21 @@ function readData(standard: BalanceSheetStandard, json: string, final: boolean):
   return data;
 }
 
+function priorSource(db: Database.Database, standard: BalanceSheetStandard, year: number): Record<string, string> | null {
+  const enable = db.prepare("SELECT value FROM bookset_meta WHERE key = 'enable_fiscal_year'").get() as { value: string } | undefined;
+  if (!enable || !Number.isInteger(Number(enable.value))) throw new Error("账套启用年度无效。");
+  if (year <= Number(enable.value)) {
+    const template = balanceSheetTemplates[standard];
+    return Object.fromEntries([...template.assets, ...template.liabilities]
+      .filter((entry) => !entry.heading).map((entry) => [entry.id, "0.00"]));
+  }
+  const previous = db.prepare(`SELECT r.standard, r.status, r.revision, r.data_json, r.manual_json
+    FROM balance_sheet_reports r WHERE r.fiscal_year = ? AND r.status='final' AND r.period_no = (
+      SELECT period_no FROM fiscal_periods WHERE fiscal_year = ? ORDER BY end_date DESC LIMIT 1
+    )`).get(year - 1, year - 1) as StoredReport | undefined;
+  return previous && previous.standard === standard ? readData(standard, previous.data_json, true).current : null;
+}
+
 export function getBalanceSheet(db: Database.Database, booksetId: number, period: PeriodKey): BalanceSheetReport | null {
   periodExists(db, period);
   ensureSchema(db);
@@ -71,9 +86,31 @@ export function getBalanceSheet(db: Database.Database, booksetId: number, period
   if (!row) return null;
   if (row.standard !== standardFor(db)) throw new Error("报表准则与账套不一致。");
   const data = readData(row.standard, row.data_json, row.status === "final");
-  const manual = JSON.parse(row.manual_json) as string[];
-  if (!Array.isArray(manual) || manual.some((id) => typeof id !== "string")) throw new Error("报表人工填列标记无效。");
-  return { booksetId, year: period.year, periodNo: period.periodNo, standard: row.standard, status: row.status, revision: row.revision, data, manual };
+  if (row.status === "draft") {
+    data.current = recalculateBalanceSheet(row.standard, data.current);
+    data.prior = recalculateBalanceSheet(row.standard, data.prior);
+  }
+  const stored: unknown = JSON.parse(row.manual_json);
+  let manual: unknown;
+  let priorManual: unknown;
+  if (Array.isArray(stored)) {
+    manual = stored;
+    const source = priorSource(db, row.standard, period.year);
+    const template = balanceSheetTemplates[row.standard];
+    priorManual = [...template.assets, ...template.liabilities].filter((entry) => {
+      if (entry.heading || entry.formula) return false;
+      const saved = parseBalanceSheetAmount(data.prior[entry.id] ?? "");
+      const original = parseBalanceSheetAmount(source?.[entry.id] ?? "");
+      return saved === null || original === null || saved !== original;
+    }).map((entry) => entry.id);
+  } else if (stored && typeof stored === "object" && "current" in stored && "prior" in stored) {
+    manual = stored.current;
+    priorManual = stored.prior;
+  }
+  if (!Array.isArray(manual) || !Array.isArray(priorManual) ||
+      [...manual, ...priorManual].some((id) => typeof id !== "string")) throw new Error("报表人工填列标记无效。");
+  return { booksetId, year: period.year, periodNo: period.periodNo, standard: row.standard, status: row.status,
+    revision: row.revision, data, manual, priorManual };
 }
 
 export function createBalanceSheet(db: Database.Database, booksetId: number, period: PeriodKey): BalanceSheetReport {
@@ -88,25 +125,13 @@ export function createBalanceSheet(db: Database.Database, booksetId: number, per
     const currentValues = calculateBalanceSheetTotals(template, values);
     const entries = [...template.assets, ...template.liabilities].filter((item) => !item.heading);
     const current = Object.fromEntries(entries.map((entry) => [entry.id, formatBalanceSheetAmount(currentValues[entry.id] ?? null)]));
-    const enable = db.prepare("SELECT value FROM bookset_meta WHERE key = 'enable_fiscal_year'").get() as { value: string } | undefined;
-    if (!enable || !Number.isInteger(Number(enable.value))) throw new Error("账套启用年度无效。");
-    const previous = db.prepare(`SELECT r.standard, r.status, r.revision, r.data_json, r.manual_json
-      FROM balance_sheet_reports r WHERE r.fiscal_year = ? AND r.status='final' AND r.period_no = (
-        SELECT period_no FROM fiscal_periods WHERE fiscal_year = ? ORDER BY end_date DESC LIMIT 1
-      )`).get(period.year - 1, period.year - 1) as StoredReport | undefined;
-    let prior: Record<string, string>;
-    if (period.year <= Number(enable.value)) {
-      prior = Object.fromEntries(entries.map((entry) => [entry.id, "0.00"]));
-    } else if (previous && previous.standard === standard) {
-      const old = readData(standard, previous.data_json, true);
-      prior = { ...old.current };
-    } else {
-      prior = Object.fromEntries(entries.map((entry) => [entry.id, ""]));
-    }
+    const source = priorSource(db, standard, period.year);
+    const prior = source ? { ...source } : Object.fromEntries(entries.map((entry) => [entry.id, ""]));
+    const priorManual = source ? [] : entries.filter((entry) => !entry.formula).map((entry) => entry.id);
     const data = { number: template.title, current, prior };
     db.prepare("INSERT INTO balance_sheet_reports VALUES (?,?,?,'draft',1,?,?)")
-      .run(period.year, period.periodNo, standard, JSON.stringify(data), JSON.stringify(manual));
-    return { booksetId, year: period.year, periodNo: period.periodNo, standard, status: "draft", revision: 1, data, manual };
+      .run(period.year, period.periodNo, standard, JSON.stringify(data), JSON.stringify({ current: manual, prior: priorManual }));
+    return { booksetId, year: period.year, periodNo: period.periodNo, standard, status: "draft", revision: 1, data, manual, priorManual };
   })();
 }
 
@@ -118,10 +143,13 @@ export function reopenBalanceSheet(db: Database.Database, report: BalanceSheetRe
     if (!existing) throw new Error("报表不存在，请重新加载。");
     if (report.revision !== existing.revision || report.standard !== existing.standard) throw new Error("报表已被修改，请重新加载。");
     if (existing.status !== "final") throw new Error("报表未入库，请重新加载。");
+    const data = { ...existing.data,
+      current: recalculateBalanceSheet(existing.standard, existing.data.current),
+      prior: recalculateBalanceSheet(existing.standard, existing.data.prior) };
     const revision = existing.revision + 1;
     db.prepare("UPDATE balance_sheet_reports SET status='draft', revision=? WHERE fiscal_year=? AND period_no=?")
       .run(revision, report.year, report.periodNo);
-    return { ...existing, status: "draft", revision };
+    return { ...existing, status: "draft", revision, data };
   })();
 }
 
@@ -133,11 +161,15 @@ export function saveBalanceSheet(db: Database.Database, report: BalanceSheetRepo
     if (!existing) throw new Error("报表不存在，请重新加载。");
     if (existing.status === "final") throw new Error("报表已入库，不能修改。");
     if (report.revision !== existing.revision || report.standard !== existing.standard) throw new Error("报表已被修改，请重新加载。");
-    dataFor(existing.standard, report.data, final);
+    dataFor(existing.standard, report.data, false);
+    const data = { ...report.data,
+      current: recalculateBalanceSheet(existing.standard, report.data.current),
+      prior: recalculateBalanceSheet(existing.standard, report.data.prior) };
+    dataFor(existing.standard, data, final);
     const revision = existing.revision + 1;
     const status = final ? "final" : "draft";
-    db.prepare("UPDATE balance_sheet_reports SET status=?, revision=?, data_json=? WHERE fiscal_year=? AND period_no=?")
-      .run(status, revision, JSON.stringify(report.data), report.year, report.periodNo);
-    return { ...existing, status, revision, data: report.data };
+    db.prepare("UPDATE balance_sheet_reports SET status=?, revision=?, data_json=?, manual_json=? WHERE fiscal_year=? AND period_no=?")
+      .run(status, revision, JSON.stringify(data), JSON.stringify({ current: existing.manual, prior: existing.priorManual }), report.year, report.periodNo);
+    return { ...existing, status, revision, data };
   })();
 }

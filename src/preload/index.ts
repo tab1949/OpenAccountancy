@@ -17,6 +17,7 @@ import type {
   LedgerExportFormat,
   LedgerQuery,
   PeriodKey,
+  PeriodRange,
   OpenBooksetByIdPayload,
   OpenAccountancyApi,
   RecoverAccountPayload,
@@ -80,13 +81,13 @@ const api: OpenAccountancyApi = {
   createBalanceSheet: (period: PeriodKey) => ipcRenderer.invoke("balance-sheet:create", period),
   saveBalanceSheet: (report: BalanceSheetReport, final: boolean) => ipcRenderer.sendSync("balance-sheet:save", report, final),
   reopenBalanceSheet: (report: BalanceSheetReport) => ipcRenderer.invoke("balance-sheet:reopen", report),
-  getFlowStatement: (kind: FlowStatementKind, period: PeriodKey) => ipcRenderer.invoke("flow-statement:get", kind, period),
-  createFlowStatement: (kind: FlowStatementKind, period: PeriodKey) => ipcRenderer.invoke("flow-statement:create", kind, period),
+  getFlowStatement: (kind: FlowStatementKind, period: PeriodRange) => ipcRenderer.invoke("flow-statement:get", kind, period),
+  createFlowStatement: (kind: FlowStatementKind, period: PeriodRange) => ipcRenderer.invoke("flow-statement:create", kind, period),
   saveFlowStatement: (report: FlowStatementReport, final: boolean) => ipcRenderer.sendSync("flow-statement:save", report, final),
   reopenFlowStatement: (report: FlowStatementReport) => ipcRenderer.invoke("flow-statement:reopen", report),
-  exportFlowStatement: (kind: FlowStatementKind, period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") =>
+  exportFlowStatement: (kind: FlowStatementKind, period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") =>
     ipcRenderer.invoke("flow-statement:export", kind, period, booksetId, format),
-  exportBalanceSheet: (period: PeriodKey, booksetId: number, format: "pdf" | "xlsx") =>
+  exportBalanceSheet: (period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") =>
     ipcRenderer.invoke("balance-sheet:export", period, booksetId, format),
   getCarryForwardAccounts: (year: number, periodNo: number) => ipcRenderer.invoke("carry:accounts", year, periodNo),
   generateCarryForwardVouchers: (payload: GenerateCarryForwardPayload) => ipcRenderer.invoke("carry:generate", payload),

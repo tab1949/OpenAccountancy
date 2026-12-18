@@ -132,9 +132,9 @@ const smallCashflow: BalanceSheetItem[] = [
   item("repayBorrowings", "偿还借款本金支付的现金", 16), item("interestPaid", "偿还借款利息支付的现金", 17),
   item("dividendsPaid", "分配利润支付的现金", 18),
   total("financingNet", "筹资活动产生的现金流量净额", difference(["borrowings", "capitalReceived"], ["repayBorrowings", "interestPaid", "dividendsPaid"]), 19),
-  total("netChange", "四、现金净增加额", plus("operatingNet", "investingNet", "financingNet"), 20),
+  total("netChange", "四、现金净增加额", plus("operatingNet", "investingNet", "financingNet")),
   item("openingCash", "加：期初现金余额", 21),
-  total("closingCash", "五、期末现金余额", plus("netChange", "openingCash"), 22)
+  total("closingCash", "五、期末现金余额", plus("netChange", "openingCash"))
 ];
 
 const generalCashflow = numbered([
@@ -211,20 +211,26 @@ export function incomeStatementIndentLevels(items: readonly Pick<BalanceSheetIte
   });
 }
 
-export function cashflowStatementIndentLevels(items: readonly Pick<BalanceSheetItem, "label">[]): number[] {
+export function cashflowStatementIndentLevels(items: readonly Pick<BalanceSheetItem, "id" | "label" | "line">[]): number[] {
   let section = false;
   let detail = 1;
-  return items.map(({ label }) => {
+  return items.map(({ id, label, line }) => {
+    let level: number;
     if (/^[一二三四五六七八九十百]+、/.test(label) && /：$/.test(label)) {
       section = true;
       detail = 2;
-      return 1;
-    }
-    if (/^[加减][：:]/.test(label) || /^其中[：:]/.test(label)) {
+      level = 1;
+    } else if (/^[加减][：:]/.test(label) || /^其中[：:]/.test(label)) {
       detail = 3;
-      return section ? 2 : 1;
+      level = section ? 2 : 1;
+    } else {
+      level = section ? detail : 1;
     }
-    return section ? detail : 1;
+    if ((id === "operatingNet" && line === 7) ||
+      (id === "investingNet" && line === 13) ||
+      (id === "financingNet" && line === 19)) return 3;
+    if ((id === "netChange" || id === "closingCash") && line === undefined) return 0;
+    return level;
   });
 }
 

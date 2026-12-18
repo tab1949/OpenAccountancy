@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { flowStatementTemplates, incomeStatementIndentLevels, recalculateFlowStatement, parseEarningsPerShare } = require("../dist/electron/common/flowStatements.js");
+const { flowStatementTemplates, incomeStatementIndentLevels, cashflowStatementIndentLevels, recalculateFlowStatement, parseEarningsPerShare } = require("../dist/electron/common/flowStatements.js");
 const { formatPeriodRange } = require("../dist/electron/common/accountingPeriod.js");
 
 function emptyInputs(template) {
@@ -25,10 +25,19 @@ test("income indentation follows numbered sections and nested adjustment details
   }
 });
 
-test("small enterprise statements preserve the prescribed item line numbers", () => {
+test("small enterprise cash flow subtotals are indented and selected rows omit line numbers", () => {
   const template = flowStatementTemplates.cashflow.SBE_2011;
-  assert.deepEqual(template.items.filter((entry) => !entry.heading).map((entry) => entry.line),
-    Array.from({ length: 22 }, (_, index) => index + 1));
+  const items = template.items;
+  const levels = cashflowStatementIndentLevels(items);
+  for (const [id, level] of [["operatingNet", 3], ["investingNet", 3], ["financingNet", 3],
+    ["netChange", 0], ["closingCash", 0]]) {
+    assert.equal(levels[items.findIndex((entry) => entry.id === id)], level, id);
+  }
+  assert.deepEqual(items.filter((entry) => !entry.heading && entry.line !== undefined).map((entry) => entry.line),
+    [...Array.from({ length: 19 }, (_, index) => index + 1), 21]);
+  for (const id of ["netChange", "closingCash"]) {
+    assert.equal(items.find((entry) => entry.id === id).line, undefined, id);
+  }
   assert.deepEqual(template.columns, ["本年累计金额", "本期金额"]);
 });
 

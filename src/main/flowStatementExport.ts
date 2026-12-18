@@ -10,14 +10,15 @@ function html(value: string): string {
 }
 
 export async function exportFlowStatement(report: FlowStatementReport, company: string, currency: string, period: string, date: string,
-  format: "pdf" | "xlsx", owner?: BrowserWindow): Promise<OperationResult> {
+  format: "pdf" | "xlsx", owner?: BrowserWindow, outputPath?: string): Promise<OperationResult> {
   if (format !== "pdf" && format !== "xlsx") throw new Error("导出格式无效。");
   const template = flowStatementTemplates[report.kind][report.standard];
   const options = { defaultPath: `${template.title}-${period}.${format}`,
     filters: [{ name: format.toUpperCase(), extensions: [format] }] };
-  const choice = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
-  if (choice.canceled || !choice.filePath) return { ok: false, message: "已取消导出。" };
-  const path = choice.filePath.toLowerCase().endsWith(`.${format}`) ? choice.filePath : `${choice.filePath}.${format}`;
+  const choice = outputPath ? null : owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
+  if (!outputPath && (!choice || choice.canceled || !choice.filePath)) return { ok: false, message: "已取消导出。" };
+  const selectedPath = outputPath ?? choice!.filePath!;
+  const path = selectedPath.toLowerCase().endsWith(`.${format}`) ? selectedPath : `${selectedPath}.${format}`;
   const subtitle = `${report.data.number}　编制单位：${company}　期间：${period}　日期：${date}　单位：${currency}`;
   const headers = ["行次", "项目", ...template.columns];
   const indentLevels = report.kind === "income" ? incomeStatementIndentLevels(template.items) :

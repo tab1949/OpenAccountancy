@@ -18,7 +18,8 @@ import type { FlowStatementKind, FlowStatementReport } from "../common/flowState
 import { formatPeriodRange } from "../common/accountingPeriod";
 import { getFlowStatement, createFlowStatement, saveFlowStatement, reopenFlowStatement } from "./flowStatementReports";
 import { exportFlowStatement } from "./flowStatementExport";
-import { deleteReport, queryReports } from "./reportQuery";
+import { deleteReport, finalizeReport, queryReports, renameReport } from "./reportQuery";
+import { exportReports } from "./reportExport";
 import {
   addFiscalYear,
   closeFiscalPeriod,
@@ -65,6 +66,7 @@ import type {
   PeriodKey,
   PeriodRange,
   ReportQueryRow,
+  ReportBatchExportOptions,
   GenerateCarryForwardPayload,
   OpenBooksetByIdPayload,
   RecoverAccountPayload,
@@ -928,6 +930,35 @@ function registerIpcHandlers(): void {
     if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，请重新查询。");
     const result = withActiveBookset((db) => { deleteReport(db, report); return true; });
     if (!result) throw new Error("请先打开账套。");
+  });
+
+  ipcMain.handle("report:rename", (_event, report: ReportQueryRow, number: string) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，请重新查询。");
+    const result = withActiveBookset((db) => renameReport(db, report, number));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+
+  ipcMain.handle("report:finalize", (_event, report: ReportQueryRow) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，请重新查询。");
+    const result = withActiveBookset((db) => finalizeReport(db, report));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+
+  ipcMain.handle("report:export", async (_event, reports: ReportQueryRow[], options: ReportBatchExportOptions) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset || !Array.isArray(reports) || reports.some((row) => !row || row.booksetId !== openedBookset!.id)) {
+      throw new Error("账套已切换，请重新查询。");
+    }
+    const result = withActiveBookset((db) => exportReports(db, reports, options, BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
   });
 
   ipcMain.handle("balance-sheet:get", (_event, period: PeriodKey) => {

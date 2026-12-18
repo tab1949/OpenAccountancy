@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const Database = require("better-sqlite3");
-const { queryReports, deleteReport } = require("../dist/electron/main/reportQuery.js");
+const { queryReports, deleteReport, renameReport } = require("../dist/electron/main/reportQuery.js");
 
 const period = (periodNo) => ({ year: 2026, periodNo });
 const range = (from, to) => ({ from: period(from), to: period(to) });
@@ -69,5 +69,21 @@ test("queries and deletes legacy single-period flow reports", () => {
     assert.equal(rows[0].savedAt, null);
     deleteReport(db, rows[0]);
     assert.deepEqual(queryReports(db, 9, range(2, 2)), []);
+  } finally { db.close(); }
+});
+
+test("renaming preserves report status and data and rejects stale revisions", () => {
+  const db = setup();
+  try {
+    const rows = queryReports(db, 9, range(1, 5));
+    for (const row of [rows.find((item) => item.kind === "balance-sheet"), rows.find((item) => item.status === "final")]) {
+      const updated = renameReport(db, row, "新编号");
+      assert.equal(updated.number, "新编号");
+      assert.equal(updated.status, row.status);
+      assert.equal(updated.revision, row.revision + 1);
+      assert.ok(updated.savedAt);
+      assert.throws(() => renameReport(db, row, "过期"), /已被修改/);
+      assert.throws(() => renameReport(db, updated, "x".repeat(101)), /编号无效/);
+    }
   } finally { db.close(); }
 });

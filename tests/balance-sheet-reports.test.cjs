@@ -8,7 +8,7 @@ const { saveChartAccount } = require("../dist/electron/main/chartAccounts.js");
 const { createBalanceSheet, getBalanceSheet, reopenBalanceSheet, saveBalanceSheet } = require("../dist/electron/main/balanceSheetReports.js");
 const { balanceSheetFormulaOverrides, balanceSheetTemplates, formatBalanceSheetAmount, parseBalanceSheetAmount,
   recalculateBalanceSheet } = require("../dist/electron/common/balanceSheet.js");
-const { queryReports } = require("../dist/electron/main/reportQuery.js");
+const { queryReports, finalizeReport } = require("../dist/electron/main/reportQuery.js");
 
 function setup(standard) {
   const db = new Database(":memory:");
@@ -42,8 +42,25 @@ function complete(report, preserveRetainedEarnings = false) {
     column[balancingId] = formatBalanceSheetAmount(parseBalanceSheetAmount(column[balancingId]) + sign * difference);
     Object.assign(column, recalculateBalanceSheet(report.standard, column, balanceSheetFormulaOverrides(report, key)));
   }
+
   return report;
 }
+
+test("query finalization validates and finalizes a saved balance sheet", () => {
+  const db = setup("ASBE_2006");
+  try {
+    const period = { year: 2026, periodNo: 1 };
+    const range = { from: period, to: period };
+    const draft = createBalanceSheet(db, 1, period);
+    const row = queryReports(db, 1, range)[0];
+    assert.throws(() => finalizeReport(db, row), /有效金额|不平衡/);
+    saveBalanceSheet(db, complete(draft), false);
+    assert.throws(() => finalizeReport(db, row), /已被修改/);
+    const final = finalizeReport(db, queryReports(db, 1, range)[0]);
+    assert.equal(final.status, "final");
+    assert.equal(getBalanceSheet(db, 1, period).status, "final");
+  } finally { db.close(); }
+});
 
 test("recompiled balance sheet commits atomically and rejects stale or invalid edits", () => {
   const db = setup("ASBE_2006");

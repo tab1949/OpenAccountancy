@@ -10,7 +10,7 @@ function escapeHtml(value: string): string {
 
 export async function exportBalanceSheet(
   report: BalanceSheetReport, company: string, currency: string, period: string, date: string,
-  format: "pdf" | "xlsx", owner?: BrowserWindow
+  format: "pdf" | "xlsx", owner?: BrowserWindow, outputPath?: string
 ): Promise<OperationResult> {
   if (format !== "pdf" && format !== "xlsx") throw new Error("导出格式无效。");
   const imbalances = balanceSheetImbalances(report.data, balanceSheetTemplates[report.standard].priorLabel);
@@ -19,9 +19,10 @@ export async function exportBalanceSheet(
   }
   const options = { defaultPath: `资产负债表-${period}.${format}`,
     filters: [{ name: format.toUpperCase(), extensions: [format] }] };
-  const choice = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
-  if (choice.canceled || !choice.filePath) return { ok: false, message: "已取消导出。" };
-  const path = choice.filePath.toLowerCase().endsWith(`.${format}`) ? choice.filePath : `${choice.filePath}.${format}`;
+  const choice = outputPath ? null : owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
+  if (!outputPath && (!choice || choice.canceled || !choice.filePath)) return { ok: false, message: "已取消导出。" };
+  const selectedPath = outputPath ?? choice!.filePath!;
+  const path = selectedPath.toLowerCase().endsWith(`.${format}`) ? selectedPath : `${selectedPath}.${format}`;
   const template = balanceSheetTemplates[report.standard];
   const subtitle = `编制单位：${company}　期间：${period}　日期：${date}　单位：${currency}`;
   const header = ["行次", "资产", "期末余额", template.priorLabel, "行次", "负债和所有者权益（或股东权益）", "期末余额", template.priorLabel];

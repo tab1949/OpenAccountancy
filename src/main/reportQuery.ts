@@ -2,8 +2,8 @@ import type Database from "better-sqlite3";
 import type { PeriodKey, PeriodRange, ReportQueryRow } from "../common/contracts";
 import { balanceSheetTemplates, type BalanceSheetStandard } from "../common/balanceSheet";
 import { flowStatementTemplates } from "../common/flowStatements";
-import { ensureFlowStatementSchema } from "./flowStatementReports";
-import { ensureBalanceSheetSchema } from "./balanceSheetReports";
+import { ensureFlowStatementSchema, getFlowStatement, saveFlowStatement } from "./flowStatementReports";
+import { ensureBalanceSheetSchema, getBalanceSheet, saveBalanceSheet } from "./balanceSheetReports";
 
 interface StoredRow {
   kind: ReportQueryRow["kind"];
@@ -90,4 +90,53 @@ export function deleteReport(db: Database.Database, report: ReportQueryRow): voi
       .run(report.kind, from.year, from.periodNo, to.year, to.periodNo, report.status, report.revision);
   }
   if (result.changes !== 1) throw new Error("报表不存在或已被修改，请重新查询。");
+}
+
+export function currentReportRow(db: Database.Database, report: ReportQueryRow): ReportQueryRow {
+  const rows = queryReports(db, report.booksetId, report.range);
+  const found = rows.find((row) => row.kind === report.kind &&
+    row.range.from.year === report.range.from.year && row.range.from.periodNo === report.range.from.periodNo &&
+    row.range.to.year === report.range.to.year && row.range.to.periodNo === report.range.to.periodNo);
+  if (!found || found.status !== report.status || found.revision !== report.revision) {
+    throw new Error("报表不存在或已被修改，请重新查询。");
+  }
+  return found;
+}
+
+export function renameReport(db: Database.Database, report: ReportQueryRow, number: string): ReportQueryRow {
+  if (typeof number !== "string" || number.length > 100) throw new Error("报表编号无效。");
+  return db.transaction(() => {
+    const current = currentReportRow(db, report);
+    const { from, to } = current.range;
+    const table = current.kind === "balance-sheet" ? "balance_sheet_reports" : "flow_statement_reports";
+    const where = current.kind === "balance-sheet" ? "fiscal_year=? AND period_no=?" :
+      "kind=? AND from_year=? AND from_period_no=? AND fiscal_year=? AND period_no=?";
+    const args = current.kind === "balance-sheet" ? [to.year, to.periodNo] :
+      [current.kind, from.year, from.periodNo, to.year, to.periodNo];
+    const stored = db.prepare(`SELECT data_json FROM ${table} WHERE ${where}`).get(...args) as { data_json: string };
+    const data: unknown = JSON.parse(stored.data_json);
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("报表数据无效。");
+    const result = db.prepare(`UPDATE ${table} SET data_json=?,revision=revision+1,
+      saved_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE ${where} AND status=? AND revision=?`)
+      .run(JSON.stringify({ ...data, number }), ...args, current.status, current.revision);
+    if (result.changes !== 1) throw new Error("报表不存在或已被修改，请重新查询。");
+    return currentReportRow(db, { ...current, revision: current.revision + 1 });
+  })();
+}
+
+export function finalizeReport(db: Database.Database, report: ReportQueryRow): ReportQueryRow {
+  return db.transaction(() => {
+    const current = currentReportRow(db, report);
+    if (current.status !== "draft") throw new Error("报表已入库。");
+    if (current.kind === "balance-sheet") {
+      const loaded = getBalanceSheet(db, current.booksetId, current.range.to);
+      if (!loaded || loaded.revision !== current.revision) throw new Error("报表需要更新，请先打开报表后重新查询。");
+      saveBalanceSheet(db, loaded, true);
+    } else {
+      const loaded = getFlowStatement(db, current.booksetId, current.kind, current.range);
+      if (!loaded || loaded.revision !== current.revision) throw new Error("报表已被修改，请重新查询。");
+      saveFlowStatement(db, loaded, true);
+    }
+    return currentReportRow(db, { ...current, status: "final", revision: current.revision + 1 });
+  })();
 }

@@ -419,6 +419,11 @@ export interface ReportQueryRow {
   revision: number;
 }
 
+export interface ReportBatchExportOptions {
+  formats: Array<"pdf" | "xlsx">;
+  destination: "single" | "directory" | "zip";
+}
+
 export type LedgerKind = "general" | "subsidiary" | "journal" | "trial-balance";
 
 export type CashierJournal = "cash" | "bank";
@@ -560,6 +565,9 @@ export interface OpenAccountancyApi {
   queryAdvanceReceipts: (from: PeriodKey, to: PeriodKey) => Promise<ContactBalanceResult>;
   queryReports: (booksetId: number, range: PeriodRange) => Promise<ReportQueryRow[]>;
   deleteReport: (report: ReportQueryRow) => Promise<void>;
+  renameReport: (report: ReportQueryRow, number: string) => Promise<ReportQueryRow>;
+  finalizeReport: (report: ReportQueryRow) => Promise<ReportQueryRow>;
+  exportReports: (reports: ReportQueryRow[], options: ReportBatchExportOptions) => Promise<OperationResult>;
   getBalanceSheet: (period: PeriodKey) => Promise<import("./balanceSheet").BalanceSheetReport | null>;
   createBalanceSheet: (period: PeriodKey) => Promise<import("./balanceSheet").BalanceSheetReport>;
   saveBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport, final: boolean, reopen?: boolean) =>

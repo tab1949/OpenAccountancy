@@ -5,7 +5,7 @@ const { ensureBooksetSettingsSchema, getBooksetSettings, updateFiscalPeriod } = 
 const { ensureVoucherSchema } = require("../dist/electron/main/vouchers.js");
 const { loadStandardSubjects } = require("../dist/electron/main/accountingSubjects.js");
 const { createFlowStatement, getFlowStatement, saveFlowStatement, reopenFlowStatement } = require("../dist/electron/main/flowStatementReports.js");
-const { queryReports } = require("../dist/electron/main/reportQuery.js");
+const { queryReports, finalizeReport } = require("../dist/electron/main/reportQuery.js");
 
 function setup(standard) {
   const db = new Database(":memory:");
@@ -24,6 +24,28 @@ function voucher(db, date, status, lines) {
     .run(date, status, JSON.stringify({ lines: lines.map(([accountCode, debit, credit], index) =>
       ({ lineNo: index + 1, accountCode, debit, credit, detail: "", summary: "测试" })) }));
 }
+
+test("query finalization uses normal validation and rejects stale reports", () => {
+  const db = setup("ASBE_2006");
+  try {
+    const period = { year: 2026, periodNo: 1 };
+    const range = { from: period, to: period };
+    const draft = createFlowStatement(db, 1, "cashflow", range);
+    let row = queryReports(db, 1, range)[0];
+    assert.throws(() => finalizeReport(db, row), /有效金额/);
+    assert.equal(queryReports(db, 1, range)[0].revision, row.revision);
+    for (const column of [draft.data.first, draft.data.second]) {
+      for (const id of Object.keys(column)) if (!column[id]) column[id] = "0.00";
+    }
+    saveFlowStatement(db, draft, false);
+    assert.throws(() => finalizeReport(db, row), /已被修改/);
+    row = queryReports(db, 1, range)[0];
+    const final = finalizeReport(db, row);
+    assert.equal(final.status, "final");
+    assert.equal(final.revision, row.revision + 1);
+    assert.throws(() => finalizeReport(db, final), /已入库/);
+  } finally { db.close(); }
+});
 
 for (const kind of ["income", "cashflow"]) test(`${kind} recompile commits atomically and rejects stale or invalid edits`, () => {
   const db = setup("ASBE_2006");

@@ -181,6 +181,53 @@ export const flowStatementTemplates: Record<FlowStatementKind, Record<BalanceShe
   }
 };
 
+export function incomeStatementIndentLevels(items: readonly Pick<BalanceSheetItem, "label">[]): number[] {
+  let sectionLevel = -1;
+  let detailLevel = 0;
+  let adjustment = false;
+  return items.map(({ label }) => {
+    let headingLevel: number | undefined;
+    if (/^[一二三四五六七八九十百]+、/.test(label)) headingLevel = 0;
+    else if (/^[（(][一二三四五六七八九十百]+[）)]、?/.test(label)) headingLevel = 1;
+    else if (/^\d+[.．、]/.test(label)) headingLevel = 2;
+    if (headingLevel !== undefined) {
+      sectionLevel = headingLevel;
+      detailLevel = headingLevel + 1;
+      adjustment = false;
+      return headingLevel;
+    }
+    if (/^[加减][：:]/.test(label)) {
+      const level = sectionLevel + 1;
+      detailLevel = level + 1;
+      adjustment = true;
+      return level;
+    }
+    if (/^其中[：:]/.test(label)) {
+      const level = sectionLevel + 1 + (adjustment ? 1 : 0);
+      detailLevel = level + 1;
+      return level;
+    }
+    return detailLevel;
+  });
+}
+
+export function cashflowStatementIndentLevels(items: readonly Pick<BalanceSheetItem, "label">[]): number[] {
+  let section = false;
+  let detail = 1;
+  return items.map(({ label }) => {
+    if (/^[一二三四五六七八九十百]+、/.test(label) && /：$/.test(label)) {
+      section = true;
+      detail = 2;
+      return 1;
+    }
+    if (/^[加减][：:]/.test(label) || /^其中[：:]/.test(label)) {
+      detail = 3;
+      return section ? 2 : 1;
+    }
+    return section ? detail : 1;
+  });
+}
+
 export function recalculateFlowStatement(template: FlowStatementTemplate, values: Record<string, string>): Record<string, string> {
   const parsed = Object.fromEntries(Object.entries(values).map(([id, value]) => [id, parseBalanceSheetAmount(value)]));
   const totals = calculateBalanceSheetTotals({ title: "", priorLabel: "", assets: template.items, liabilities: [] }, parsed);

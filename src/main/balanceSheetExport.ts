@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { BrowserWindow, dialog } from "electron";
 import ExcelJS from "exceljs";
-import { balanceSheetRows, balanceSheetTemplates, parseBalanceSheetAmount, type BalanceSheetReport } from "../common/balanceSheet";
+import { balanceSheetImbalances, balanceSheetRows, balanceSheetTemplates, parseBalanceSheetAmount, type BalanceSheetReport } from "../common/balanceSheet";
 import type { OperationResult } from "../common/contracts";
 
 function escapeHtml(value: string): string {
@@ -13,6 +13,10 @@ export async function exportBalanceSheet(
   format: "pdf" | "xlsx", owner?: BrowserWindow
 ): Promise<OperationResult> {
   if (format !== "pdf" && format !== "xlsx") throw new Error("导出格式无效。");
+  const imbalances = balanceSheetImbalances(report.data, balanceSheetTemplates[report.standard].priorLabel);
+  if (imbalances.length) {
+    throw new Error(`资产负债表不平衡，${imbalances.join("、")}的资产总计与负债和所有者权益（或股东权益）总计不相等。`);
+  }
   const options = { defaultPath: `资产负债表-${period}.${format}`,
     filters: [{ name: format.toUpperCase(), extensions: [format] }] };
   const choice = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
@@ -21,7 +25,8 @@ export async function exportBalanceSheet(
   const template = balanceSheetTemplates[report.standard];
   const subtitle = `编制单位：${company}　期间：${period}　日期：${date}　单位：${currency}`;
   const header = ["行次", "资产", "期末余额", template.priorLabel, "行次", "负债和所有者权益（或股东权益）", "期末余额", template.priorLabel];
-  const rows = balanceSheetRows(report.standard).map(({ asset, liability }) => [asset, liability].flatMap((entry) => {
+  const layout = balanceSheetRows(report.standard);
+  const rows = layout.map(({ asset, liability }) => [asset, liability].flatMap((entry) => {
     if (!entry) return ["", "", "", ""];
     if (entry.heading) return ["", entry.label, "", ""];
     return [entry.line ?? "", entry.label, report.data.current[entry.id] ?? "", report.data.prior[entry.id] ?? ""];
@@ -51,7 +56,8 @@ export async function exportBalanceSheet(
       for (let c = 1; c <= 8; c++) {
         const cell = sheet.getCell(r, c);
         cell.border = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
-        cell.alignment = { vertical: "middle", wrapText: true };
+        const indent = r > 3 ? c === 2 ? layout[r - 4].assetIndent : c === 6 ? layout[r - 4].liabilityIndent : 0 : 0;
+        cell.alignment = { vertical: "middle", wrapText: true, ...(indent ? { indent } : {}) };
         if ([3, 4, 7, 8].includes(c) && r > 3) cell.numFmt = "0.00";
       }
     }
@@ -65,7 +71,11 @@ export async function exportBalanceSheet(
       </style></head><body><h1>资产负债表</h1><p>${escapeHtml(report.data.number)}　${escapeHtml(subtitle)}</p>
       <table><colgroup><col style="width:4%"><col style="width:22%"><col style="width:12%"><col style="width:12%"><col style="width:4%"><col style="width:22%"><col style="width:12%"><col style="width:12%"></colgroup>
       <thead><tr>${header.map((cell) => `<th>${escapeHtml(cell)}</th>`).join("")}</tr></thead>
-      <tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(String(cell))}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
+      <tbody>${rows.map((row, rowIndex) => `<tr>${row.map((cell, columnIndex) => {
+        const indent = columnIndex === 1 ? layout[rowIndex].assetIndent :
+          columnIndex === 5 ? layout[rowIndex].liabilityIndent : 0;
+        return `<td${indent ? ` style="padding-left:${3 + indent * 16}px"` : ""}>${escapeHtml(String(cell))}</td>`;
+      }).join("")}</tr>`).join("")}</tbody></table></body></html>`;
     const window = new BrowserWindow({ show: false, webPreferences: { javascript: false, contextIsolation: true, sandbox: true } });
     try {
       await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(markup)}`);

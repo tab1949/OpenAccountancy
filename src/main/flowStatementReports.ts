@@ -26,7 +26,7 @@ const incomeRules: Record<BalanceSheetStandard, Record<string, Rule>> = {
 interface PeriodRow { fiscal_year: number; period_no: number; start_date: string; end_date: string }
 interface StoredRow { standard: BalanceSheetStandard; status: "draft" | "final"; revision: number; data_json: string; manual_json: string }
 
-function schema(db: Database.Database): void {
+export function ensureFlowStatementSchema(db: Database.Database): void {
   const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='flow_statement_reports'").get();
   if (!table) {
     db.exec(`CREATE TABLE flow_statement_reports (
@@ -34,12 +34,15 @@ function schema(db: Database.Database): void {
       from_year INTEGER NOT NULL, from_period_no INTEGER NOT NULL,
       fiscal_year INTEGER NOT NULL, period_no INTEGER NOT NULL,
       standard TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','final')), revision INTEGER NOT NULL,
-      data_json TEXT NOT NULL, manual_json TEXT NOT NULL,
+      data_json TEXT NOT NULL, manual_json TEXT NOT NULL, saved_at TEXT,
       PRIMARY KEY(kind, from_year, from_period_no, fiscal_year, period_no))`);
     return;
   }
   const columns = db.pragma("table_info(flow_statement_reports)") as Array<{ name: string }>;
-  if (columns.some((column) => column.name === "from_year")) return;
+  if (columns.some((column) => column.name === "from_year")) {
+    if (!columns.some((column) => column.name === "saved_at")) db.exec("ALTER TABLE flow_statement_reports ADD COLUMN saved_at TEXT");
+    return;
+  }
   db.transaction(() => {
     db.exec(`ALTER TABLE flow_statement_reports RENAME TO flow_statement_reports_legacy;
       CREATE TABLE flow_statement_reports (
@@ -47,10 +50,11 @@ function schema(db: Database.Database): void {
         from_year INTEGER NOT NULL, from_period_no INTEGER NOT NULL,
         fiscal_year INTEGER NOT NULL, period_no INTEGER NOT NULL,
         standard TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','final')), revision INTEGER NOT NULL,
-        data_json TEXT NOT NULL, manual_json TEXT NOT NULL,
+        data_json TEXT NOT NULL, manual_json TEXT NOT NULL, saved_at TEXT,
         PRIMARY KEY(kind, from_year, from_period_no, fiscal_year, period_no));
       INSERT INTO flow_statement_reports
-        SELECT kind, fiscal_year, period_no, fiscal_year, period_no, standard, status, revision, data_json, manual_json
+        SELECT kind, fiscal_year, period_no, fiscal_year, period_no, standard, status, revision, data_json, manual_json,
+          ${columns.some((column) => column.name === "saved_at") ? "saved_at" : "NULL"}
         FROM flow_statement_reports_legacy;
       DROP TABLE flow_statement_reports_legacy;`);
   })();
@@ -101,7 +105,7 @@ function validateData(kind: FlowStatementKind, standard: BalanceSheetStandard, d
 export function getFlowStatement(db: Database.Database, booksetId: number, kind: FlowStatementKind, range: PeriodRange): FlowStatementReport | null {
   validateKind(kind);
   rangeFor(db, range);
-  schema(db);
+  ensureFlowStatementSchema(db);
   const row = db.prepare(`SELECT standard,status,revision,data_json,manual_json FROM flow_statement_reports
     WHERE kind=? AND from_year=? AND from_period_no=? AND fiscal_year=? AND period_no=?`)
     .get(kind, range.from.year, range.from.periodNo, range.to.year, range.to.periodNo) as StoredRow | undefined;
@@ -166,7 +170,7 @@ function incomeColumn(db: Database.Database, standard: BalanceSheetStandard, fro
 export function createFlowStatement(db: Database.Database, booksetId: number, kind: FlowStatementKind, range: PeriodRange): FlowStatementReport {
   validateKind(kind);
   const { from: selectedFrom, to: selectedTo } = rangeFor(db, range);
-  schema(db);
+  ensureFlowStatementSchema(db);
   return db.transaction((): FlowStatementReport => {
     if (getFlowStatement(db, booksetId, kind, range)) throw new Error("该期间报表已存在，请重新加载。");
     const standard = standardFor(db);
@@ -206,18 +210,21 @@ export function createFlowStatement(db: Database.Database, booksetId: number, ki
       }
     }
     const data = { number: template.number, first, second };
-    db.prepare("INSERT INTO flow_statement_reports VALUES (?,?,?,?,?,?,'draft',1,?,?)")
+    db.prepare(`INSERT INTO flow_statement_reports
+      (kind,from_year,from_period_no,fiscal_year,period_no,standard,status,revision,data_json,manual_json,saved_at)
+      VALUES (?,?,?,?,?,?,'draft',1,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
       .run(kind, range.from.year, range.from.periodNo, range.to.year, range.to.periodNo, standard, JSON.stringify(data), JSON.stringify(manual));
     return { booksetId, kind, range, year: range.to.year, periodNo: range.to.periodNo,
       standard, status: "draft", revision: 1, data, manual };
   })();
 }
 
-export function saveFlowStatement(db: Database.Database, report: FlowStatementReport, final: boolean): FlowStatementReport {
+export function saveFlowStatement(db: Database.Database, report: FlowStatementReport, final: boolean, reopen = false): FlowStatementReport {
   return db.transaction((): FlowStatementReport => {
     const existing = getFlowStatement(db, report.booksetId, report.kind, report.range);
     if (!existing) throw new Error("报表不存在，请重新加载。");
-    if (existing.status === "final") throw new Error("报表已入库，不能修改。");
+    if (existing.status === "final" && !reopen) throw new Error("报表已入库，不能修改。");
+    if (existing.status !== "final" && reopen) throw new Error("报表状态已改变，请重新加载。");
     if (report.revision !== existing.revision || report.standard !== existing.standard) throw new Error("报表已被修改，请重新加载。");
     validateData(existing.kind, existing.standard, report.data, false);
     const template = flowStatementTemplates[existing.kind][existing.standard];
@@ -226,7 +233,7 @@ export function saveFlowStatement(db: Database.Database, report: FlowStatementRe
       second: recalculateFlowStatement(template, report.data.second) };
     validateData(existing.kind, existing.standard, data, final);
     const revision = existing.revision + 1, status = final ? "final" : "draft";
-    db.prepare(`UPDATE flow_statement_reports SET status=?,revision=?,data_json=?
+    db.prepare(`UPDATE flow_statement_reports SET status=?,revision=?,data_json=?,saved_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
       WHERE kind=? AND from_year=? AND from_period_no=? AND fiscal_year=? AND period_no=?`)
       .run(status, revision, JSON.stringify(data), report.kind, report.range.from.year, report.range.from.periodNo, report.year, report.periodNo);
     return { ...existing, status, revision, data };
@@ -244,7 +251,7 @@ export function reopenFlowStatement(db: Database.Database, report: FlowStatement
       first: recalculateFlowStatement(template, existing.data.first),
       second: recalculateFlowStatement(template, existing.data.second) };
     const revision = existing.revision + 1;
-    db.prepare(`UPDATE flow_statement_reports SET status='draft',revision=?
+    db.prepare(`UPDATE flow_statement_reports SET status='draft',revision=?,saved_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
       WHERE kind=? AND from_year=? AND from_period_no=? AND fiscal_year=? AND period_no=?`)
       .run(revision, report.kind, report.range.from.year, report.range.from.periodNo, report.year, report.periodNo);
     return { ...existing, status: "draft", revision, data };

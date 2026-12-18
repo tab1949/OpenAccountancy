@@ -48,16 +48,37 @@ export function formatBalanceSheetAmount(value: number | null): string {
   return `${value < 0 ? "-" : ""}${Math.floor(Math.abs(value) / 100)}.${String(Math.abs(value) % 100).padStart(2, "0")}`;
 }
 
+export function balanceSheetBalance(values: Readonly<Record<string, string>>): boolean | null {
+  const assets = parseBalanceSheetAmount(values.assetsTotal ?? "");
+  const liabilitiesAndEquity = parseBalanceSheetAmount(values.liabilitiesAndEquity ?? "");
+  if (assets === null || liabilitiesAndEquity === null) return null;
+  return assets === liabilitiesAndEquity;
+}
+
+export function balanceSheetImbalances(data: Pick<BalanceSheetData, "current" | "prior">, priorLabel = "年初余额"): string[] {
+  const columns: Array<[string, "current" | "prior"]> = [
+    ["期末余额", "current"], [priorLabel, "prior"]
+  ];
+  return columns.filter(([, key]) => balanceSheetBalance(data[key]) === false).map(([label]) => label);
+}
+
 export function recalculateBalanceSheet(
-  standard: BalanceSheetStandard, values: Record<string, string>
+  standard: BalanceSheetStandard, values: Record<string, string>, overrides: ReadonlySet<string> = new Set()
 ): Record<string, string> {
   const parsed = Object.fromEntries(Object.entries(values).map(([id, value]) => [id, parseBalanceSheetAmount(value)]));
-  const totals = calculateBalanceSheetTotals(balanceSheetTemplates[standard], parsed);
+  const totals = calculateBalanceSheetTotals(balanceSheetTemplates[standard], parsed, overrides);
   const result = { ...values };
   for (const entry of [...balanceSheetTemplates[standard].assets, ...balanceSheetTemplates[standard].liabilities]) {
-    if (entry.formula) result[entry.id] = formatBalanceSheetAmount(totals[entry.id] ?? null);
+    if (entry.formula && !overrides.has(entry.id)) result[entry.id] = formatBalanceSheetAmount(totals[entry.id] ?? null);
   }
   return result;
+}
+
+export function balanceSheetFormulaOverrides(report: Pick<BalanceSheetReport, "standard" | "manual" | "priorManual">,
+  column: "current" | "prior"): ReadonlySet<string> {
+  const manual = column === "current" ? report.manual : report.priorManual;
+  return new Set(report.standard === "SBE_2011" &&
+    (manual.includes("inventory") || (column === "prior" && !manual.includes("workInProgress"))) ? ["inventory"] : []);
 }
 
 const item = (id: string, label: string, line?: number): BalanceSheetItem => ({ id, label, ...(line === undefined ? {} : { line }) });
@@ -72,7 +93,7 @@ const smallAssets: BalanceSheetItem[] = [
   item("notesReceivable", "应收票据", 3), item("accountsReceivable", "应收账款", 4),
   item("prepayments", "预付账款", 5), item("dividendsReceivable", "应收股利", 6),
   item("interestReceivable", "应收利息", 7), item("otherReceivables", "其他应收款", 8),
-  item("inventory", "存货", 9), item("rawMaterials", "其中：原材料", 10),
+  total("inventory", "存货", sum("rawMaterials", "workInProgress", "finishedGoods", "turnoverMaterials"), 9), item("rawMaterials", "其中：原材料", 10),
   item("workInProgress", "在产品", 11), item("finishedGoods", "库存商品", 12),
   item("turnoverMaterials", "周转材料", 13), item("otherCurrentAssets", "其他流动资产", 14),
   total("currentAssets", "流动资产合计", sum("cash", "shortInvestment", "notesReceivable", "accountsReceivable",
@@ -186,6 +207,10 @@ function numberItems(items: BalanceSheetItem[], start: number): BalanceSheetItem
 export function balanceSheetRows(standard: BalanceSheetStandard): Array<{
   asset?: BalanceSheetItem;
   liability?: BalanceSheetItem;
+  assetIndented: boolean;
+  liabilityIndented: boolean;
+  assetIndent: number;
+  liabilityIndent: number;
 }> {
   const template = balanceSheetTemplates[standard];
   const assets: Array<BalanceSheetItem | undefined> = [...template.assets];
@@ -198,9 +223,32 @@ export function balanceSheetRows(standard: BalanceSheetStandard): Array<{
     const totalIndex = assets.findIndex((entry) => entry?.id === "assetsTotal");
     assets.splice(totalIndex, 0, ...Array<undefined>(liabilities.length - assets.length).fill(undefined));
   }
-  return Array.from({ length: Math.max(assets.length, liabilities.length) }, (_, index) => ({
-    asset: assets[index], liability: liabilities[index]
-  }));
+  let assetSection = false;
+  let liabilitySection = false;
+  return Array.from({ length: Math.max(assets.length, liabilities.length) }, (_, index) => {
+    const asset = assets[index];
+    const liability = liabilities[index];
+    if (asset?.heading) assetSection = true;
+    if (liability?.heading) liabilitySection = true;
+    const assetIndent = balanceSheetIndent(standard, asset, assetSection);
+    const liabilityIndent = balanceSheetIndent(standard, liability, liabilitySection);
+    return {
+      asset, liability,
+      assetIndent, liabilityIndent,
+      assetIndented: assetIndent > 0,
+      liabilityIndented: liabilityIndent > 0
+    };
+  });
+}
+
+function balanceSheetIndent(standard: BalanceSheetStandard, entry: BalanceSheetItem | undefined, inSection: boolean): number {
+  if (!entry || entry.heading || !inSection) return 0;
+  if (standard !== "SBE_2011") return 1;
+  if (entry.id === "assetsTotal" || entry.id === "liabilitiesTotal" || entry.id === "liabilitiesAndEquity") return 3;
+  if (["currentAssets", "noncurrentAssets", "currentLiabilities", "noncurrentLiabilities", "equityTotal",
+    "rawMaterials"].includes(entry.id)) return 2;
+  if (["workInProgress", "finishedGoods", "turnoverMaterials"].includes(entry.id)) return 3;
+  return 1;
 }
 
 /**
@@ -208,7 +256,8 @@ export function balanceSheetRows(standard: BalanceSheetStandard): Array<{
  */
 export function calculateBalanceSheetTotals(
   template: BalanceSheetTemplate,
-  values: Readonly<Record<string, number | null>>
+  values: Readonly<Record<string, number | null>>,
+  overrides: ReadonlySet<string> = new Set()
 ): Record<string, number | null> {
   const result: Record<string, number | null> = { ...values };
   const formulas = new Map([...template.assets, ...template.liabilities]
@@ -217,7 +266,7 @@ export function calculateBalanceSheetTotals(
   const computed = new Set<string>();
   const calculate = (id: string): number | null | undefined => {
     const entry = formulas.get(id);
-    if (!entry?.formula || computed.has(id)) return result[id];
+    if (!entry?.formula || overrides.has(id) || computed.has(id)) return result[id];
     if (pending.has(id)) throw new Error("报表公式存在循环引用。");
     pending.add(id);
     let amount = 0;

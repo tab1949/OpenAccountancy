@@ -1,11 +1,29 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { flowStatementTemplates, recalculateFlowStatement, parseEarningsPerShare } = require("../dist/electron/common/flowStatements.js");
+const { flowStatementTemplates, incomeStatementIndentLevels, recalculateFlowStatement, parseEarningsPerShare } = require("../dist/electron/common/flowStatements.js");
 const { formatPeriodRange } = require("../dist/electron/common/accountingPeriod.js");
 
 function emptyInputs(template) {
   return Object.fromEntries(template.items.filter((entry) => !entry.heading && !entry.formula).map((entry) => [entry.id, "0.00"]));
 }
+
+test("income indentation follows numbered sections and nested adjustment details", () => {
+  const labels = ["初始项目", "一、营业收入", "减：营业成本", "税金及附加", "其中：消费税", "营业税",
+    "其中：其他税", "其他税", "加：投资收益", "其他收益", "二、营业利润", "（一）、分类",
+    "1.项目", "明细", "2．项目", "明细", "（二）分类", "明细", "三、利润", "明细"];
+  assert.deepEqual(incomeStatementIndentLevels(labels.map((label) => ({ label }))),
+    [0, 0, 1, 2, 2, 3, 2, 3, 1, 2, 0, 1, 2, 3, 2, 3, 1, 2, 0, 1]);
+  assert.deepEqual(incomeStatementIndentLevels(["其中：项目", "明细", "加:收益", "其中:明细", "明细"]
+    .map((label) => ({ label }))), [0, 1, 0, 1, 2]);
+  for (const standard of ["SBE_2011", "ASBE_2006"]) {
+    const items = flowStatementTemplates.income[standard].items;
+    const levels = incomeStatementIndentLevels(items);
+    for (const [id, level] of [["revenue", 0], ["cost", 1], ["taxes", 2], ["operatingProfit", 0],
+      ["nonOperatingIncome", 1], ["nonOperatingExpense", 1], ["totalProfit", 0]]) {
+      assert.equal(levels[items.findIndex((entry) => entry.id === id)], level, `${standard}: ${id}`);
+    }
+  }
+});
 
 test("small enterprise statements preserve the prescribed item line numbers", () => {
   const template = flowStatementTemplates.cashflow.SBE_2011;

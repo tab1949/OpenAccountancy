@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { BrowserWindow, dialog } from "electron";
 import ExcelJS from "exceljs";
 import { parseBalanceSheetAmount } from "../common/balanceSheet";
-import { flowStatementTemplates, parseEarningsPerShare, type FlowStatementReport } from "../common/flowStatements";
+import { cashflowStatementIndentLevels, flowStatementTemplates, incomeStatementIndentLevels, parseEarningsPerShare, type FlowStatementReport } from "../common/flowStatements";
 import type { OperationResult } from "../common/contracts";
 
 function html(value: string): string {
@@ -20,6 +20,8 @@ export async function exportFlowStatement(report: FlowStatementReport, company: 
   const path = choice.filePath.toLowerCase().endsWith(`.${format}`) ? choice.filePath : `${choice.filePath}.${format}`;
   const subtitle = `${report.data.number}　编制单位：${company}　期间：${period}　日期：${date}　单位：${currency}`;
   const headers = ["行次", "项目", ...template.columns];
+  const indentLevels = report.kind === "income" ? incomeStatementIndentLevels(template.items) :
+    cashflowStatementIndentLevels(template.items);
   const rows = template.items.map((entry) => [entry.line ?? "", entry.label,
     entry.heading ? "" : report.data.first[entry.id] ?? "", entry.heading ? "" : report.data.second[entry.id] ?? ""]);
   if (format === "xlsx") {
@@ -47,7 +49,8 @@ export async function exportFlowStatement(report: FlowStatementReport, company: 
     for (let r = 3; r <= sheet.rowCount; r++) for (let c = 1; c <= 4; c++) {
       const cell = sheet.getCell(r, c);
       cell.border = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
-      cell.alignment = { vertical: "middle", wrapText: true };
+      const indent = c === 2 && r > 3 ? indentLevels[r - 4] : undefined;
+      cell.alignment = { vertical: "middle", wrapText: true, ...(indent ? { indent } : {}) };
       if (c >= 3 && r > 3) {
         const item = template.items[r - 4]!;
         cell.numFmt = item.id === "basicEps" || item.id === "dilutedEps" ? "0.0000" : "0.00";
@@ -63,7 +66,10 @@ export async function exportFlowStatement(report: FlowStatementReport, company: 
       </style></head><body><h1>${html(template.title)}</h1><p>${html(subtitle)}</p>
       <table><colgroup><col style="width:7%"><col style="width:53%"><col style="width:20%"><col style="width:20%"></colgroup>
       <thead><tr>${headers.map((value) => `<th>${html(value)}</th>`).join("")}</tr></thead>
-      <tbody>${rows.map((row) => `<tr>${row.map((value) => `<td>${html(String(value))}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
+      <tbody>${rows.map((row, rowIndex) => `<tr>${row.map((value, columnIndex) => {
+        const indent = columnIndex === 1 ? indentLevels[rowIndex] : undefined;
+        return `<td${indent ? ` style="padding-left:${3 + indent * 16}px"` : ""}>${html(String(value))}</td>`;
+      }).join("")}</tr>`).join("")}</tbody></table></body></html>`;
     const window = new BrowserWindow({ show: false, webPreferences: { javascript: false, contextIsolation: true, sandbox: true } });
     try { await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(markup)}`);
       await fs.writeFile(path, await window.webContents.printToPDF({ printBackground: true, pageSize: "A4", landscape: false })); }

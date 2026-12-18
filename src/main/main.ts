@@ -18,6 +18,7 @@ import type { FlowStatementKind, FlowStatementReport } from "../common/flowState
 import { formatPeriodRange } from "../common/accountingPeriod";
 import { getFlowStatement, createFlowStatement, saveFlowStatement, reopenFlowStatement } from "./flowStatementReports";
 import { exportFlowStatement } from "./flowStatementExport";
+import { deleteReport, queryReports } from "./reportQuery";
 import {
   addFiscalYear,
   closeFiscalPeriod,
@@ -63,6 +64,7 @@ import type {
   LedgerQuery,
   PeriodKey,
   PeriodRange,
+  ReportQueryRow,
   GenerateCarryForwardPayload,
   OpenBooksetByIdPayload,
   RecoverAccountPayload,
@@ -911,6 +913,23 @@ function registerIpcHandlers(): void {
     return result;
   });
 
+  ipcMain.handle("report:query", (_event, booksetId: number, range: PeriodRange) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset || openedBookset.id !== booksetId) throw new Error("账套已切换，请重新查询。");
+    const result = withActiveBookset((db) => queryReports(db, booksetId, range));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+
+  ipcMain.handle("report:delete", (_event, report: ReportQueryRow) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，请重新查询。");
+    const result = withActiveBookset((db) => { deleteReport(db, report); return true; });
+    if (!result) throw new Error("请先打开账套。");
+  });
+
   ipcMain.handle("balance-sheet:get", (_event, period: PeriodKey) => {
     const auth = ensureAuthenticated();
     if (!auth.ok) throw new Error(auth.message);
@@ -930,13 +949,13 @@ function registerIpcHandlers(): void {
     return result;
   });
 
-  ipcMain.on("balance-sheet:save", (event, report: BalanceSheetReport, final: boolean) => {
+  ipcMain.on("balance-sheet:save", (event, report: BalanceSheetReport, final: boolean, reopen = false) => {
     try {
       const auth = ensureAuthenticated();
       if (!auth.ok) throw new Error(auth.message);
       if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，无法保存报表。");
-      if (typeof final !== "boolean") throw new Error("保存操作无效。");
-      const saved = withActiveBookset((db) => saveBalanceSheet(db, report, final));
+      if (typeof final !== "boolean" || typeof reopen !== "boolean") throw new Error("保存操作无效。");
+      const saved = withActiveBookset((db) => saveBalanceSheet(db, report, final, reopen));
       if (!saved) throw new Error("请先打开账套。");
       event.returnValue = { ok: true, message: final ? "报表已入库。" : "草稿已保存。", report: saved };
     } catch (error) {
@@ -971,13 +990,13 @@ function registerIpcHandlers(): void {
     if (!result) throw new Error("请先打开账套。");
     return result;
   });
-  ipcMain.on("flow-statement:save", (event, report: FlowStatementReport, final: boolean) => {
+  ipcMain.on("flow-statement:save", (event, report: FlowStatementReport, final: boolean, reopen = false) => {
     try {
       const auth = ensureAuthenticated();
       if (!auth.ok) throw new Error(auth.message);
       if (!openedBookset || !report || report.booksetId !== openedBookset.id) throw new Error("账套已切换，无法保存报表。");
-      if (typeof final !== "boolean") throw new Error("保存操作无效。");
-      const saved = withActiveBookset((db) => saveFlowStatement(db, report, final));
+      if (typeof final !== "boolean" || typeof reopen !== "boolean") throw new Error("保存操作无效。");
+      const saved = withActiveBookset((db) => saveFlowStatement(db, report, final, reopen));
       if (!saved) throw new Error("请先打开账套。");
       event.returnValue = { ok: true, message: final ? "报表已入库。" : "草稿已保存。", report: saved };
     } catch (error) { event.returnValue = { ok: false, message: error instanceof Error ? error.message : String(error) }; }
@@ -990,17 +1009,26 @@ function registerIpcHandlers(): void {
     if (!result) throw new Error("请先打开账套。");
     return result;
   });
-  ipcMain.handle("flow-statement:export", async (_event, kind: FlowStatementKind, period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") => {
+  ipcMain.handle("flow-statement:export", async (_event, report: FlowStatementReport, period: PeriodRange, format: "pdf" | "xlsx") => {
     const auth = ensureAuthenticated();
     if (!auth.ok) return auth;
-    if (!openedBookset || openedBookset.id !== booksetId) return { ok: false, message: "账套已切换，请重新加载报表。" };
+    if (!openedBookset || !report || openedBookset.id !== report.booksetId) return { ok: false, message: "账套已切换，请重新加载报表。" };
+    if (report.kind !== "income" && report.kind !== "cashflow") return { ok: false, message: "报表类型无效。" };
     try {
       const data = withActiveBookset((db) => {
-        const report = getFlowStatement(db, booksetId, kind, period);
+        const existing = getFlowStatement(db, report.booksetId, report.kind, period);
         const settings = getBooksetSettings(db);
         const from = settings.periods.items.find((item) => item.year === period.from.year && item.periodNo === period.from.periodNo);
         const to = settings.periods.items.find((item) => item.year === period.to.year && item.periodNo === period.to.periodNo);
-        if (!report || !from || !to) throw new Error("报表或会计期间不存在。");
+        if (!existing || !from || !to) throw new Error("报表或会计期间不存在。");
+        if (existing.revision !== report.revision || existing.standard !== report.standard ||
+            existing.kind !== report.kind || existing.range.from.year !== report.range.from.year ||
+            existing.range.from.periodNo !== report.range.from.periodNo || existing.range.to.year !== report.range.to.year ||
+            existing.range.to.periodNo !== report.range.to.periodNo) throw new Error("报表已被修改，请重新加载。");
+        if (period.from.year !== report.range.from.year || period.from.periodNo !== report.range.from.periodNo ||
+            period.to.year !== report.range.to.year || period.to.periodNo !== report.range.to.periodNo) {
+          throw new Error("导出期间与报表不一致。");
+        }
         return { report, company: settings.identity.companyName, currency: settings.identity.baseCurrency,
           periodLabel: formatPeriodRange(period), date: to.endDate };
       });
@@ -1010,17 +1038,20 @@ function registerIpcHandlers(): void {
     } catch (error) { return { ok: false, message: `导出失败：${error instanceof Error ? error.message : String(error)}` }; }
   });
 
-  ipcMain.handle("balance-sheet:export", async (_event, period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") => {
+  ipcMain.handle("balance-sheet:export", async (_event, report: BalanceSheetReport, period: PeriodRange, format: "pdf" | "xlsx") => {
     const auth = ensureAuthenticated();
     if (!auth.ok) return auth;
-    if (!openedBookset || openedBookset.id !== booksetId) return { ok: false, message: "账套已切换，请重新加载报表。" };
+    if (!openedBookset || !report || openedBookset.id !== report.booksetId) return { ok: false, message: "账套已切换，请重新加载报表。" };
     try {
       const data = withActiveBookset((db) => {
-        const report = getBalanceSheet(db, booksetId, period.to);
+        const existing = getBalanceSheet(db, report.booksetId, period.to);
         const settings = getBooksetSettings(db);
         const from = settings.periods.items.find((item) => item.year === period.from.year && item.periodNo === period.from.periodNo);
         const to = settings.periods.items.find((item) => item.year === period.to.year && item.periodNo === period.to.periodNo);
-        if (!report || !from || !to) throw new Error("报表或会计期间不存在。");
+        if (!existing || !from || !to) throw new Error("报表或会计期间不存在。");
+        if (existing.revision !== report.revision || existing.standard !== report.standard ||
+            existing.year !== report.year || existing.periodNo !== report.periodNo) throw new Error("报表已被修改，请重新加载。");
+        if (period.to.year !== report.year || period.to.periodNo !== report.periodNo) throw new Error("导出期间与报表不一致。");
         return { report, company: settings.identity.companyName, currency: settings.identity.baseCurrency,
           periodLabel: formatPeriodRange(period), date: to.endDate };
       });

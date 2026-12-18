@@ -34,6 +34,19 @@ test("standards use different equity accounts and missing accounts remain manual
   assert.ok(general.manual.includes("cash"));
 });
 
+test("retained earnings use the current year profit closing balance with its direction", () => {
+  for (const [standard, profit, distribution] of [["SBE_2011", "3103", "3104"], ["ASBE_2006", "4103", "4104"]]) {
+    for (const [debit, credit, expected] of [[0, 12.34, 1234], [5.67, 0, -567], [0, 0, 0]]) {
+      const { values, manual } = balanceSheetFromLedger(standard, [row(profit, debit, credit), row(distribution, 0, 100)]);
+      assert.equal(values.retainedEarnings, expected);
+      assert.ok(!manual.includes("retainedEarnings"));
+    }
+    const missing = balanceSheetFromLedger(standard, [row(distribution, 0, 100)]);
+    assert.equal(missing.values.retainedEarnings, null);
+    assert.ok(missing.manual.includes("retainedEarnings"));
+  }
+});
+
 test("general enterprise fixed asset and construction values include disposal and impairment balances", () => {
   const balances = [
     row("1601", 100), row("1602", 0, 20), row("1603", 0, 5), row("1606", 3),
@@ -42,4 +55,23 @@ test("general enterprise fixed asset and construction values include disposal an
   const { values } = balanceSheetFromLedger("ASBE_2006", balances);
   assert.equal(values.fixedNet, 7800);
   assert.equal(values.construction, 4400);
+});
+
+test("receivables, advances and capital follow each standard's root balances and directions", () => {
+  for (const [standard, capital] of [["SBE_2011", "3001"], ["ASBE_2006", "4001"]]) {
+    const balances = [row("1122", 12.34), row("2203", 0, 5.67), row(capital, 0, 200),
+      row("1403", 10), row("1405", 20), row("1411", 3)];
+    const { values, manual } = balanceSheetFromLedger(standard, balances);
+    assert.equal(values.accountsReceivable, 1234);
+    assert.equal(values.advances, 567);
+    assert.equal(values.capital, 20000);
+    assert.ok(!manual.includes("accountsReceivable"));
+    if (standard === "SBE_2011") {
+      assert.equal(values.rawMaterials, 1000);
+      assert.equal(values.finishedGoods, 2000);
+      assert.equal(values.turnoverMaterials, 300);
+      assert.ok(manual.includes("workInProgress"));
+    } else assert.ok(manual.includes("inventory"));
+    assert.equal(balanceSheetFromLedger(standard, [row("2203", 9)]).values.advances, 0);
+  }
 });

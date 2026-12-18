@@ -409,6 +409,16 @@ export interface PeriodRange {
   to: PeriodKey;
 }
 
+export interface ReportQueryRow {
+  booksetId: number;
+  kind: "balance-sheet" | "income" | "cashflow";
+  range: PeriodRange;
+  number: string;
+  savedAt: string | null;
+  status: "draft" | "final";
+  revision: number;
+}
+
 export type LedgerKind = "general" | "subsidiary" | "journal" | "trial-balance";
 
 export type CashierJournal = "cash" | "bank";
@@ -548,18 +558,20 @@ export interface OpenAccountancyApi {
   queryLedger: (query: LedgerQuery) => Promise<LedgerResult>;
   queryPrepayments: (from: PeriodKey, to: PeriodKey) => Promise<PrepaymentResult>;
   queryAdvanceReceipts: (from: PeriodKey, to: PeriodKey) => Promise<ContactBalanceResult>;
+  queryReports: (booksetId: number, range: PeriodRange) => Promise<ReportQueryRow[]>;
+  deleteReport: (report: ReportQueryRow) => Promise<void>;
   getBalanceSheet: (period: PeriodKey) => Promise<import("./balanceSheet").BalanceSheetReport | null>;
   createBalanceSheet: (period: PeriodKey) => Promise<import("./balanceSheet").BalanceSheetReport>;
-  saveBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport, final: boolean) =>
+  saveBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport, final: boolean, reopen?: boolean) =>
     { ok: boolean; message: string; report?: import("./balanceSheet").BalanceSheetReport };
   reopenBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport) => Promise<import("./balanceSheet").BalanceSheetReport>;
   getFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange) => Promise<import("./flowStatements").FlowStatementReport | null>;
   createFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange) => Promise<import("./flowStatements").FlowStatementReport>;
-  saveFlowStatement: (report: import("./flowStatements").FlowStatementReport, final: boolean) =>
+  saveFlowStatement: (report: import("./flowStatements").FlowStatementReport, final: boolean, reopen?: boolean) =>
     { ok: boolean; message: string; report?: import("./flowStatements").FlowStatementReport };
   reopenFlowStatement: (report: import("./flowStatements").FlowStatementReport) => Promise<import("./flowStatements").FlowStatementReport>;
-  exportFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") => Promise<OperationResult>;
-  exportBalanceSheet: (period: PeriodRange, booksetId: number, format: "pdf" | "xlsx") => Promise<OperationResult>;
+  exportFlowStatement: (report: import("./flowStatements").FlowStatementReport, period: PeriodRange, format: "pdf" | "xlsx") => Promise<OperationResult>;
+  exportBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport, period: PeriodRange, format: "pdf" | "xlsx") => Promise<OperationResult>;
   getCarryForwardAccounts: (year: number, periodNo: number) => Promise<CarryForwardAccountsResult>;
   generateCarryForwardVouchers: (payload: GenerateCarryForwardPayload) => Promise<CarryForwardMutationResult>;
   exportLedger: (query: LedgerQuery, format: LedgerExportFormat) => Promise<OperationResult>;

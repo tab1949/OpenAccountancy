@@ -5,6 +5,7 @@ const { ensureBooksetSettingsSchema, getBooksetSettings, updateFiscalPeriod } = 
 const { ensureVoucherSchema } = require("../dist/electron/main/vouchers.js");
 const { loadStandardSubjects } = require("../dist/electron/main/accountingSubjects.js");
 const { createFlowStatement, getFlowStatement, saveFlowStatement, reopenFlowStatement } = require("../dist/electron/main/flowStatementReports.js");
+const { queryReports } = require("../dist/electron/main/reportQuery.js");
 
 function setup(standard) {
   const db = new Database(":memory:");
@@ -23,6 +24,44 @@ function voucher(db, date, status, lines) {
     .run(date, status, JSON.stringify({ lines: lines.map(([accountCode, debit, credit], index) =>
       ({ lineNo: index + 1, accountCode, debit, credit, detail: "", summary: "测试" })) }));
 }
+
+for (const kind of ["income", "cashflow"]) test(`${kind} recompile commits atomically and rejects stale or invalid edits`, () => {
+  const db = setup("ASBE_2006");
+  try {
+    const period = { year: 2026, periodNo: 1 };
+    const range = { from: period, to: period };
+    const draft = createFlowStatement(db, 1, kind, range);
+    for (const column of [draft.data.first, draft.data.second]) {
+      for (const id of Object.keys(column)) if (!column[id]) column[id] = "0.00";
+    }
+    const final = saveFlowStatement(db, draft, true);
+    const edited = { ...final, status: "draft", data: { ...final.data, number: "修改" } };
+    assert.throws(() => saveFlowStatement(db, { ...edited, revision: final.revision - 1 }, false, true), /已被修改/);
+    assert.throws(() => saveFlowStatement(db, { ...edited, data: { ...edited.data, number: "x".repeat(101) } }, true, true), /编号/);
+    assert.deepEqual(getFlowStatement(db, 1, kind, range), final);
+    const saved = saveFlowStatement(db, edited, false, true);
+    assert.equal(saved.status, "draft");
+    assert.equal(saved.data.number, "修改");
+    assert.throws(() => saveFlowStatement(db, edited, false, true), /状态已改变/);
+    const finalized = saveFlowStatement(db, saved, true);
+    const refinalized = saveFlowStatement(db, { ...finalized, data: { ...finalized.data, number: "重新入库" } }, true, true);
+    assert.equal(refinalized.status, "final");
+    assert.equal(getFlowStatement(db, 1, kind, range).data.number, "重新入库");
+  } finally { db.close(); }
+});
+
+test("flow report creation and save record the latest save time", () => {
+  const db = setup("ASBE_2006");
+  try {
+    const period = { year: 2026, periodNo: 1 };
+    const range = { from: period, to: period };
+    const report = createFlowStatement(db, 1, "cashflow", range);
+    assert.ok(!Number.isNaN(Date.parse(queryReports(db, 1, range)[0].savedAt)));
+    db.prepare("UPDATE flow_statement_reports SET saved_at='2000-01-01T00:00:00.000Z'").run();
+    saveFlowStatement(db, report, false);
+    assert.ok(Date.parse(queryReports(db, 1, range)[0].savedAt) > Date.parse("2000-01-01T00:00:00.000Z"));
+  } finally { db.close(); }
+});
 
 test("small enterprise income uses posted period and fiscal-year movements", () => {
   const db = setup("SBE_2011");

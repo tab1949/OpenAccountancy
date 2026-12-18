@@ -193,6 +193,13 @@ a:hover {
 	background: #fff3bb;
 }
 
+.balance-sheet-table input.balance-sheet-unbalanced:focus {
+	border-color: #c62828;
+	outline-color: #c62828;
+	background: #ffe5e5;
+	color: #b71c1c;
+}
+
 .flow-statement-table {
 	min-width: 720px;
 	table-layout: fixed;
@@ -217,6 +224,8 @@ a:hover {
 .ledger-row-period {
 	background: #fce8e8;
 }
+
+.report-query-row { cursor: pointer; }
 
 .ledger-row-year {
 	background: #e7f1ff;

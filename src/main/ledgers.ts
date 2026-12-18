@@ -42,7 +42,7 @@ function money(value: number): number { return value / 100; }
 function direction(value: number): "借" | "贷" | "平" { return value > 0 ? "借" : value < 0 ? "贷" : "平"; }
 function periodLabel(period: Period): string { return `${String(period.fiscal_year).padStart(4, "0")}-${String(period.period_no).padStart(2, "0")}`; }
 
-function loadLedgerData(db: Database.Database, query: LedgerQuery) {
+function loadLedgerData(db: Database.Database, query: LedgerQuery, detailRoots?: ReadonlySet<string>) {
   if (!["general", "subsidiary", "journal", "trial-balance"].includes(query.kind)) throw new Error("账簿类型无效。");
   if (query.includeUnposted !== undefined && typeof query.includeUnposted !== "boolean") throw new Error("未记账凭证查询选项无效。");
   if (query.closingReport !== undefined &&
@@ -98,7 +98,9 @@ function loadLedgerData(db: Database.Database, query: LedgerQuery) {
       if (!rootCodes.has(line.accountCode) || typeof line.detail !== "string" || typeof line.summary !== "string") {
         throw new Error(`凭证 ${row.voucher_id} 的科目或分录数据无效。`);
       }
-      const needsDetail = query.kind === "trial-balance" ? !query.rootsOnly : account?.level !== 1 && account?.code.startsWith(line.accountCode);
+      const needsDetail = query.kind === "trial-balance"
+        ? !query.rootsOnly && (!detailRoots || detailRoots.has(line.accountCode))
+        : account?.level !== 1 && account?.code.startsWith(line.accountCode);
       const detail = line.detail.trim();
       const code = line.detailAccountCode || (detail ? undefined : line.accountCode);
       if (code && (!validCodes.has(code) || !code.startsWith(line.accountCode))) {
@@ -117,8 +119,8 @@ function loadLedgerData(db: Database.Database, query: LedgerQuery) {
   return { accounts, account, periods, fromIndex, toIndex, from, postings };
 }
 
-export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerResult {
-  const { accounts, account, periods, fromIndex, toIndex, from, postings } = loadLedgerData(db, query);
+function queryLedgerInternal(db: Database.Database, query: LedgerQuery, detailRoots?: ReadonlySet<string>): LedgerResult {
+  const { accounts, account, periods, fromIndex, toIndex, from, postings } = loadLedgerData(db, query, detailRoots);
   const matchesAccount = (posting: Posting, target: ChartAccount): boolean =>
     target.level === 1 ? posting.rootCode === target.code : posting.accountCode.startsWith(target.code);
   const sum = (items: Posting[]): { debit: number; credit: number; net: number } => {
@@ -143,6 +145,7 @@ export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerRe
     });
     return { kind: query.kind, rows: [], balances };
   }
+
   const selected = postings.filter((posting) => matchesAccount(posting, account!));
   const openingItems = selected.filter((posting) => posting.date < from.start_date);
   let running = sum(openingItems).net;
@@ -167,6 +170,15 @@ export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerRe
       ...(unposted(yearItems) ? { unposted: true } : {}) });
   }
   return { kind: query.kind, account, rows: ledgerRows, balances: [] };
+}
+
+export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerResult {
+  return queryLedgerInternal(db, query);
+}
+
+export function queryBalanceSheetLedger(db: Database.Database, period: PeriodKey): LedgerResult {
+  return queryLedgerInternal(db, { kind: "trial-balance", from: period, to: period },
+    new Set(["1123", "2202"]));
 }
 
 function queryContactBalances(db: Database.Database, from: PeriodKey, to: PeriodKey, rootCode: "1123" | "2203", rootName: string): ContactBalanceResult {

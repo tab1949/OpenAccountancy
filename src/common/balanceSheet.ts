@@ -48,6 +48,12 @@ export function formatBalanceSheetAmount(value: number | null): string {
   return `${value < 0 ? "-" : ""}${Math.floor(Math.abs(value) / 100)}.${String(Math.abs(value) % 100).padStart(2, "0")}`;
 }
 
+export function formatReportAmountInput(value: string): string | null {
+  if (value === "") return "";
+  const amount = parseBalanceSheetAmount(value.endsWith(".") ? value.slice(0, -1) : value);
+  return amount === null ? null : formatBalanceSheetAmount(amount);
+}
+
 export function balanceSheetBalance(values: Readonly<Record<string, string>>): boolean | null {
   const assets = parseBalanceSheetAmount(values.assetsTotal ?? "");
   const liabilitiesAndEquity = parseBalanceSheetAmount(values.liabilitiesAndEquity ?? "");

@@ -54,7 +54,9 @@ export async function exportFlowStatement(report: FlowStatementReport, company: 
       cell.alignment = { vertical: "middle", wrapText: true, ...(indent ? { indent } : {}) };
       if (c >= 3 && r > 3) {
         const item = template.items[r - 4]!;
-        cell.numFmt = item.id === "basicEps" || item.id === "dilutedEps" ? "0.0000" : "0.00";
+        const value = rows[r - 4]![c - 1];
+        cell.numFmt = (item.id === "basicEps" || item.id === "dilutedEps") &&
+          typeof value === "string" && /\.\d{3,4}$/.test(value) ? "0.0000" : "0.00";
       }
     }
     await workbook.xlsx.writeFile(path);

@@ -2,10 +2,19 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { flowStatementTemplates, incomeStatementIndentLevels, cashflowStatementIndentLevels, recalculateFlowStatement, parseEarningsPerShare } = require("../dist/electron/common/flowStatements.js");
 const { formatPeriodRange } = require("../dist/electron/common/accountingPeriod.js");
+const { formatReportAmountInput } = require("../dist/electron/common/balanceSheet.js");
 
 function emptyInputs(template) {
   return Object.fromEntries(template.items.filter((entry) => !entry.heading && !entry.formula).map((entry) => [entry.id, "0.00"]));
 }
+
+test("report input formatting pads decimals without rounding or changing blank inputs", () => {
+  for (const [input, expected] of [["", ""], ["12", "12.00"], ["12.", "12.00"], ["12.3", "12.30"],
+    ["-12.34", "-12.34"], ["0", "0.00"], ["12.345", null], ["-", null], ["abc", null],
+    ["90071992547410", null]]) {
+    assert.equal(formatReportAmountInput(input), expected, input);
+  }
+});
 
 test("income indentation follows numbered sections and nested adjustment details", () => {
   const labels = ["初始项目", "一、营业收入", "减：营业成本", "税金及附加", "其中：消费税", "营业税",

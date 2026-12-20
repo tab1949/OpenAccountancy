@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { useLocation, useOutletContext } from "react-router-dom";
 import { cashflowStatementIndentLevels, flowStatementTemplates, incomeStatementIndentLevels, recalculateFlowStatement, type FlowStatementColumn, type FlowStatementKind, type FlowStatementReport } from "../../../common/flowStatements";
 import { formatPeriodRange } from "../../../common/accountingPeriod";
-import type { BalanceSheetItem, BalanceSheetStandard } from "../../../common/balanceSheet";
+import { formatReportAmountInput, type BalanceSheetItem, type BalanceSheetStandard } from "../../../common/balanceSheet";
 import type { BooksetSettings, PeriodKey, PeriodRange } from "../../../common/contracts";
 import type { ShellContextState } from "../types";
 import { reportRangeFromSearch } from "./reportNavigation";
@@ -32,6 +32,7 @@ export function FlowStatementPage({ kind }: { kind: FlowStatementKind }): ReactE
   const [dirty, setDirty] = useState(false);
   const [cancelFailed, setCancelFailed] = useState(false);
   const panel = useRef<HTMLElement>(null), unsaved = useRef(false);
+  const editedAmounts = useRef(new Map<string, { label: string; value: string }>());
   const editSession = useRef<{ created: boolean; reopened: boolean } | null>(null);
   const standard: BalanceSheetStandard = settings?.identity.accountingStandard ?? "ASBE_2006";
   const template = flowStatementTemplates[kind][standard];
@@ -56,6 +57,7 @@ export function FlowStatementPage({ kind }: { kind: FlowStatementKind }): ReactE
   useEffect(() => {
     let active = true;
     editSession.current = null;
+    editedAmounts.current.clear();
     setReport(null); setEditing(false); setMessage("");
     if (!range) { setBusy(false); return () => { active = false; }; }
     setBusy(true);
@@ -77,16 +79,23 @@ export function FlowStatementPage({ kind }: { kind: FlowStatementKind }): ReactE
   }, []);
 
   const save = (next: FlowStatementReport, final = false): boolean => {
+    const invalid = [...editedAmounts.current.values()].find(({ value }) => formatReportAmountInput(value) === null);
+    if (invalid) {
+      setMessage(`${invalid.label}数值无效，请填写不超过两位小数的数值。`);
+      return false;
+    }
     const result = window.openAccountancy.saveFlowStatement(next, final, editSession.current?.reopened ?? false);
     if (!result.ok || !result.report) {
       unsaved.current = true; setDirty(true); setReport(next); setMessage(`保存失败：${result.message}`); return false;
     }
     unsaved.current = false; setDirty(false); setReport(result.report);
     editSession.current = null; setEditing(false);
+    editedAmounts.current.clear();
     setMessage(result.message); return true;
   };
   const change = (column: FlowStatementColumn, entry: BalanceSheetItem, value: string): void => {
     if (!report || report.status !== "draft" || entry.formula || !report.manual[column].includes(entry.id)) return;
+    editedAmounts.current.set(`${column}:${entry.id}`, { label: entry.label, value });
     let values = { ...report.data[column], [entry.id]: value };
     try {
       values = recalculateFlowStatement(template, values);
@@ -97,6 +106,12 @@ export function FlowStatementPage({ kind }: { kind: FlowStatementKind }): ReactE
       unsaved.current = true; setDirty(true); setReport({ ...report, data: { ...report.data, [column]: values } });
       setMessage(`计算失败：${errorText(error)}，请修正金额后重试。`);
     }
+  };
+  const formatInput = (column: FlowStatementColumn, entry: BalanceSheetItem, value: string): void => {
+    if (!editedAmounts.current.has(`${column}:${entry.id}`)) return;
+    const formatted = formatReportAmountInput(value);
+    if (formatted === null) setMessage(`${entry.label}数值无效，请填写不超过两位小数的数值。`);
+    else if (formatted !== value) change(column, entry, formatted);
   };
   const create = async (): Promise<void> => {
     if (!range) return;
@@ -123,7 +138,7 @@ export function FlowStatementPage({ kind }: { kind: FlowStatementKind }): ReactE
         current = await window.openAccountancy.getFlowStatement(kind, range);
       }
       setReport(current); setEditing(false); unsaved.current = false; setDirty(false);
-      editSession.current = null; setCancelFailed(false); setMessage("已取消本次填写。");
+      editSession.current = null; editedAmounts.current.clear(); setCancelFailed(false); setMessage("已取消本次填写。");
     } catch (error) { setCancelFailed(true); setMessage(`取消失败：${errorText(error)}`); }
     finally { setBusy(false); }
   };
@@ -133,6 +148,7 @@ export function FlowStatementPage({ kind }: { kind: FlowStatementKind }): ReactE
     try {
       setReport(await window.openAccountancy.getFlowStatement(kind, range));
       setEditing(false); unsaved.current = false; setDirty(false); setCancelFailed(false); editSession.current = null;
+      editedAmounts.current.clear();
       setMessage("已放弃本次修改并重新加载报表。");
     } catch (error) { setMessage(`重新加载失败：${errorText(error)}`); }
     finally { setBusy(false); }
@@ -212,7 +228,9 @@ export function FlowStatementPage({ kind }: { kind: FlowStatementKind }): ReactE
           const value = report?.data[column][entry.id] ?? "";
           const manual = Boolean(report && !entry.heading && !entry.formula && report.manual[column].includes(entry.id));
           return <td key={column} className={`table-number${entry.formula ? " statement-calculated" : manual ? " balance-sheet-manual" : ""}`}>{!entry.heading && editing && report?.status === "draft"
-            ? <input aria-label={`${entry.label} ${template.columns[index]}`} value={value} inputMode="decimal" disabled={busy || !manual} onChange={(event) => change(column, entry, event.target.value)} />
+            ? <input aria-label={`${entry.label} ${template.columns[index]}`} value={value} inputMode="decimal" disabled={busy || !manual}
+                onChange={(event) => change(column, entry, event.target.value)}
+                onBlur={(event) => formatInput(column, entry, event.target.value)} />
             : value}</td>;
         })}
       </tr>)}</tbody>

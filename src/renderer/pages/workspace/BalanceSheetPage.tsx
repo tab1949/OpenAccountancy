@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { useLocation, useOutletContext } from "react-router-dom";
 import { formatPeriodRange } from "../../../common/accountingPeriod";
 import {
-  balanceSheetBalance, balanceSheetFormulaOverrides, balanceSheetImbalances, balanceSheetRows, balanceSheetTemplates, recalculateBalanceSheet,
+  balanceSheetBalance, balanceSheetFormulaOverrides, balanceSheetImbalances, balanceSheetRows, balanceSheetTemplates, formatReportAmountInput, recalculateBalanceSheet,
   type BalanceSheetItem, type BalanceSheetReport, type BalanceSheetStandard
 } from "../../../common/balanceSheet";
 import type { BooksetSettings, PeriodKey, PeriodRange } from "../../../common/contracts";
@@ -35,6 +35,7 @@ export function BalanceSheetPage(): ReactElement {
   const [cancelFailed, setCancelFailed] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const unsaved = useRef(false);
+  const editedAmounts = useRef(new Map<string, { label: string; value: string }>());
   const editSession = useRef<{ created: boolean; reopened: boolean } | null>(null);
   const standard: BalanceSheetStandard = settings?.identity.accountingStandard ?? "ASBE_2006";
   const template = balanceSheetTemplates[standard];
@@ -60,6 +61,7 @@ export function BalanceSheetPage(): ReactElement {
   useEffect(() => {
     let active = true;
     editSession.current = null;
+    editedAmounts.current.clear();
     setReport(null);
     setEditing(false);
     setMessage("");
@@ -89,6 +91,11 @@ export function BalanceSheetPage(): ReactElement {
   }, []);
 
   const save = (next: BalanceSheetReport, final = false): boolean => {
+    const invalid = [...editedAmounts.current.values()].find(({ value }) => formatReportAmountInput(value) === null);
+    if (invalid) {
+      setMessage(`${invalid.label}金额无效，请填写不超过两位小数的金额。`);
+      return false;
+    }
     const imbalances = balanceSheetImbalances(next.data, template.priorLabel);
     if (imbalances.length) {
       const warning = `资产负债表不平衡，${imbalances.join("、")}的资产总计与负债和所有者权益（或股东权益）总计不相等，请修正后再保存。`;
@@ -108,6 +115,7 @@ export function BalanceSheetPage(): ReactElement {
     setDirty(false);
     setReport(result.report);
     editSession.current = null;
+    editedAmounts.current.clear();
     setEditing(false);
     setMessage(result.message);
     return true;
@@ -115,6 +123,7 @@ export function BalanceSheetPage(): ReactElement {
   const change = (column: "current" | "prior", entry: BalanceSheetItem, value: string): void => {
     if (!report || report.status !== "draft" || (entry.formula && !balanceSheetFormulaOverrides(report, column).has(entry.id)) ||
         !(column === "current" ? report.manual : report.priorManual).includes(entry.id)) return;
+    editedAmounts.current.set(`${column}:${entry.id}`, { label: entry.label, value });
     let values = { ...report.data[column], [entry.id]: value };
     try {
       values = recalculateBalanceSheet(standard, values, balanceSheetFormulaOverrides(report, column));
@@ -128,6 +137,12 @@ export function BalanceSheetPage(): ReactElement {
       setReport({ ...report, data: { ...report.data, [column]: values } });
       setMessage(`计算失败：${errorText(error)}，请修正金额后重试。`);
     }
+  };
+  const formatInput = (column: "current" | "prior", entry: BalanceSheetItem, value: string): void => {
+    if (!editedAmounts.current.has(`${column}:${entry.id}`)) return;
+    const formatted = formatReportAmountInput(value);
+    if (formatted === null) setMessage(`${entry.label}金额无效，请填写不超过两位小数的金额。`);
+    else if (formatted !== value) change(column, entry, formatted);
   };
   const selectPeriod = (value: string): void => {
     if (dirty) { setMessage("本次填写尚未保存，请先保存或取消。"); return; }
@@ -171,6 +186,7 @@ export function BalanceSheetPage(): ReactElement {
       }
       setReport(current);
       setEditing(false);
+      editedAmounts.current.clear();
       unsaved.current = false;
       setDirty(false);
       editSession.current = null;
@@ -185,6 +201,7 @@ export function BalanceSheetPage(): ReactElement {
     try {
       setReport(await window.openAccountancy.getBalanceSheet(parsePeriod(period)));
       setEditing(false); unsaved.current = false; setDirty(false); setCancelFailed(false); editSession.current = null;
+      editedAmounts.current.clear();
       setMessage("已放弃本次修改并重新加载报表。");
     } catch (error) { setMessage(`重新加载失败：${errorText(error)}`); }
     finally { setBusy(false); }
@@ -231,7 +248,8 @@ export function BalanceSheetPage(): ReactElement {
             ? <input aria-label={`${entry.label} ${column === "current" ? "期末余额" : template.priorLabel}`}
                 className={unbalanced ? "balance-sheet-unbalanced" : undefined} aria-invalid={unbalanced || undefined}
                 value={value} inputMode="decimal" disabled={busy || !requiresInput}
-                onChange={(event) => change(column, entry, event.target.value)} />
+                onChange={(event) => change(column, entry, event.target.value)}
+                onBlur={(event) => formatInput(column, entry, event.target.value)} />
             : value}
         </td>;
       })

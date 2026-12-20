@@ -29,7 +29,10 @@ test("income and cashflow drafts and final statements export current content", a
       const values = Object.fromEntries(template.items.filter((item) => !item.heading).map((item) => [item.id, "1.25"]));
       values[kind === "income" ? "cost" : "salesCash"] = "";
       values[kind === "income" ? "taxes" : "otherOperatingIn"] = "8.76";
-      if (kind === "income" && standard === "ASBE_2006") values.basicEps = "0.1234";
+      if (kind === "income" && standard === "ASBE_2006") {
+        values.basicEps = "0.1234";
+        values.dilutedEps = "1.20";
+      }
       const report = { kind, standard, range: { from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 } },
         year: 2026, periodNo: 1, status,
         data: { number: "<自定义>", first: values, second: values } };
@@ -59,6 +62,9 @@ test("income and cashflow drafts and final statements export current content", a
         const index = template.items.findIndex((item) => item.id === "basicEps") + 4;
         assert.equal(sheet.getCell(`C${index}`).value, 0.1234);
         assert.equal(sheet.getCell(`C${index}`).numFmt, "0.0000");
+        const twoDecimalIndex = template.items.findIndex((item) => item.id === "dilutedEps") + 4;
+        assert.equal(sheet.getCell(`C${twoDecimalIndex}`).value, 1.2);
+        assert.equal(sheet.getCell(`C${twoDecimalIndex}`).numFmt, "0.00");
       }
       destination = path.join(directory, `${kind}-${standard}-${status}.pdf`);
       await exportFlowStatement(report, "<公司>", "CNY", "2026年01期", "2026-01-31", "pdf");

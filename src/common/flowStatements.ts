@@ -2,17 +2,24 @@ import { calculateBalanceSheetTotals, formatBalanceSheetAmount, parseBalanceShee
 import type { PeriodRange } from "./contracts";
 
 export type FlowStatementKind = "income" | "cashflow";
-export type FlowStatementColumn = "first" | "second";
+export type FlowStatementColumn = "cumulative" | "first" | "second";
+export const flowStatementInterestAccountNames = {
+  interestExpense: ["利息费用", "利息支出"],
+  interestIncome: ["利息收入"]
+} as const;
+export type FlowStatementInterestAccountId = keyof typeof flowStatementInterestAccountNames;
+export type FlowStatementInterestAccountMappings = Partial<Record<FlowStatementInterestAccountId, string>>;
 
 export interface FlowStatementTemplate {
   title: string;
   number: string;
-  columns: readonly [string, string];
+  columns: readonly string[];
   items: readonly BalanceSheetItem[];
 }
 
 export interface FlowStatementData {
   number: string;
+  cumulative?: Record<string, string>;
   first: Record<string, string>;
   second: Record<string, string>;
 }
@@ -54,27 +61,6 @@ const numbered = (items: BalanceSheetItem[], skip: (entry: BalanceSheetItem) => 
 const numberedIncome = (items: BalanceSheetItem[]): BalanceSheetItem[] =>
   numbered(items, (entry) => Boolean(entry.heading) || /^[一二三四五六七八九十]+、/.test(entry.label));
 
-const smallIncome = numberedIncome([
-  item("revenue", "一、营业收入"), item("cost", "减：营业成本"),
-  item("taxes", "营业税金及附加"), item("consumptionTax", "其中：消费税"),
-  item("businessTax", "营业税"), item("cityTax", "城市维护建设税"), item("resourceTax", "资源税"),
-  item("landTax", "土地增值税"), item("propertyTaxes", "城镇土地使用税、房产税、车船税、印花税"),
-  item("otherTaxes", "教育费附加、矿产资源补偿费、排污费"),
-  item("selling", "销售费用"), item("repair", "其中：商品维修费"), item("advertising", "广告费和业务宣传费"),
-  item("administration", "管理费用"), item("startup", "其中：开办费"),
-  item("entertainment", "业务招待费"), item("research", "研究费用"),
-  item("finance", "财务费用"), item("interestExpense", "其中：利息费用（收入以“-”号填列）"),
-  item("investment", "加：投资收益（损失以“-”号填列）"),
-  total("operatingProfit", "二、营业利润（亏损以“-”号填列）", difference(["revenue", "investment"], ["cost", "taxes", "selling", "administration", "finance"])),
-  item("nonOperatingIncome", "加：营业外收入"), item("government", "其中：政府补助"),
-  item("nonOperatingExpense", "减：营业外支出"), item("badDebt", "其中：坏账损失"),
-  item("bondLoss", "无法收回的长期债券投资损失"), item("equityLoss", "无法收回的长期股权投资损失"),
-  item("disasterLoss", "自然灾害等不可抗力因素造成的损失"), item("taxPenalty", "税收滞纳金"),
-  total("totalProfit", "三、利润总额（亏损总额以“-”号填列）", difference(["operatingProfit", "nonOperatingIncome"], ["nonOperatingExpense"])),
-  item("incomeTax", "减：所得税费用"),
-  total("netProfit", "四、净利润（净亏损以“-”号填列）", difference(["totalProfit"], ["incomeTax"]))
-]);
-
 const generalIncome = numberedIncome([
   item("revenue", "一、营业收入"), item("cost", "减：营业成本"), item("taxes", "税金及附加"),
   item("selling", "销售费用"), item("administration", "管理费用"), item("research", "研发费用"),
@@ -88,13 +74,13 @@ const generalIncome = numberedIncome([
   item("assetImpairment", "资产减值损失（损失以“-”号填列）"),
   item("disposal", "资产处置收益（损失以“-”号填列）"),
   total("operatingProfit", "二、营业利润（亏损以“-”号填列）",
-    difference(["revenue", "otherIncome", "investment", "hedge", "fairValue", "creditImpairment", "assetImpairment", "disposal"],
+    difference(["revenue", "otherIncome", "investment", "derecognition", "hedge", "fairValue", "creditImpairment", "assetImpairment", "disposal"],
       ["cost", "taxes", "selling", "administration", "research", "finance"])),
   item("nonOperatingIncome", "加：营业外收入"), item("nonOperatingExpense", "减：营业外支出"),
   total("totalProfit", "三、利润总额（亏损总额以“-”号填列）", difference(["operatingProfit", "nonOperatingIncome"], ["nonOperatingExpense"])),
   item("incomeTax", "减：所得税费用"),
   total("netProfit", "四、净利润（净亏损以“-”号填列）", difference(["totalProfit"], ["incomeTax"])),
-  item("continuing", "（一）持续经营净利润（净亏损以“-”号填列）"),
+  total("continuing", "（一）持续经营净利润（净亏损以“-”号填列）", plus("netProfit")),
   item("discontinued", "（二）终止经营净利润（净亏损以“-”号填列）"),
   total("otherComprehensive", "五、其他综合收益的税后净额", plus("nonReclassifiable", "reclassifiable")),
   total("nonReclassifiable", "（一）不能重分类进损益的其他综合收益",
@@ -172,8 +158,8 @@ const generalCashflow = numbered([
 
 export const flowStatementTemplates: Record<FlowStatementKind, Record<BalanceSheetStandard, FlowStatementTemplate>> = {
   income: {
-    SBE_2011: { title: "利润表", number: "会小企 02 表", columns: ["本年累计金额", "本期金额"], items: smallIncome },
-    ASBE_2006: { title: "利润表", number: "会企 02 表", columns: ["本期金额", "上期金额"], items: generalIncome }
+    SBE_2011: { title: "利润表", number: "会企 02 表", columns: ["本年累计金额", "本期金额", "上期金额"], items: generalIncome },
+    ASBE_2006: { title: "利润表", number: "会企 02 表", columns: ["本年累计金额", "本期金额", "上期金额"], items: generalIncome }
   },
   cashflow: {
     SBE_2011: { title: "现金流量表", number: "会小企 03 表", columns: ["本年累计金额", "本期金额"], items: smallCashflow },
@@ -181,32 +167,41 @@ export const flowStatementTemplates: Record<FlowStatementKind, Record<BalanceShe
   }
 };
 
-export function incomeStatementIndentLevels(items: readonly Pick<BalanceSheetItem, "label">[]): number[] {
-  let sectionLevel = -1;
+export function incomeStatementIndentLevels(items: readonly (Pick<BalanceSheetItem, "label"> & Partial<Pick<BalanceSheetItem, "id">>)[]): number[] {
+  const disclosureParents: Record<string, string> = { interestIncome: "finance", derecognition: "investment" };
+  const rowLevels = new Map<string, number>();
   let detailLevel = 0;
   let adjustment = false;
-  return items.map(({ label }) => {
+  return items.map(({ id, label }) => {
     let headingLevel: number | undefined;
     if (/^[一二三四五六七八九十百]+、/.test(label)) headingLevel = 0;
     else if (/^[（(][一二三四五六七八九十百]+[）)]、?/.test(label)) headingLevel = 1;
     else if (/^\d+[.．、]/.test(label)) headingLevel = 2;
     if (headingLevel !== undefined) {
-      sectionLevel = headingLevel;
       detailLevel = headingLevel + 1;
       adjustment = false;
+      if (id) rowLevels.set(id, headingLevel);
       return headingLevel;
     }
     if (/^[加减][：:]/.test(label)) {
-      const level = sectionLevel + 1;
-      detailLevel = level + 1;
+      detailLevel = 4;
       adjustment = true;
+      if (id) rowLevels.set(id, 2);
+      return 2;
+    }
+    if (adjustment) {
+      const parent = id ? disclosureParents[id] : undefined;
+      const level = parent ? (rowLevels.get(parent) ?? detailLevel) + 2 : detailLevel;
+      if (id) rowLevels.set(id, level);
       return level;
     }
     if (/^其中[：:]/.test(label)) {
-      const level = sectionLevel + 1 + (adjustment ? 1 : 0);
-      detailLevel = level + 1;
+      const level = detailLevel || 1;
+      detailLevel = level + 2;
+      if (id) rowLevels.set(id, level);
       return level;
     }
+    if (id) rowLevels.set(id, detailLevel);
     return detailLevel;
   });
 }
@@ -235,7 +230,9 @@ export function cashflowStatementIndentLevels(items: readonly Pick<BalanceSheetI
 }
 
 export function recalculateFlowStatement(template: FlowStatementTemplate, values: Record<string, string>): Record<string, string> {
-  const parsed = Object.fromEntries(Object.entries(values).map(([id, value]) => [id, parseBalanceSheetAmount(value)]));
+  const isIncome = template.items.some((entry) => entry.id === "revenue");
+  const parsed = Object.fromEntries(Object.entries(values).map(([id, value]) =>
+    [id, parseBalanceSheetAmount(isIncome && value === "" ? "0" : value)]));
   const totals = calculateBalanceSheetTotals({ title: "", priorLabel: "", assets: template.items, liabilities: [] }, parsed);
   const result = { ...values };
   for (const entry of template.items) if (entry.formula) result[entry.id] = formatBalanceSheetAmount(totals[entry.id] ?? null);

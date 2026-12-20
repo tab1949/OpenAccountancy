@@ -574,7 +574,11 @@ export interface OpenAccountancyApi {
     { ok: boolean; message: string; report?: import("./balanceSheet").BalanceSheetReport };
   reopenBalanceSheet: (report: import("./balanceSheet").BalanceSheetReport) => Promise<import("./balanceSheet").BalanceSheetReport>;
   getFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange) => Promise<import("./flowStatements").FlowStatementReport | null>;
-  createFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange) => Promise<import("./flowStatements").FlowStatementReport>;
+  getFlowStatementInterestAccountMappings: () => Promise<import("./flowStatements").FlowStatementInterestAccountMappings>;
+  saveFlowStatementInterestAccountMapping: (itemId: import("./flowStatements").FlowStatementInterestAccountId, accountCode: string) => Promise<void>;
+  createFlowStatement: (kind: import("./flowStatements").FlowStatementKind, period: PeriodRange,
+    interestMappings?: import("./flowStatements").FlowStatementInterestAccountMappings, previousRange?: PeriodRange) =>
+    Promise<import("./flowStatements").FlowStatementReport>;
   saveFlowStatement: (report: import("./flowStatements").FlowStatementReport, final: boolean, reopen?: boolean) =>
     { ok: boolean; message: string; report?: import("./flowStatements").FlowStatementReport };
   reopenFlowStatement: (report: import("./flowStatements").FlowStatementReport) => Promise<import("./flowStatements").FlowStatementReport>;

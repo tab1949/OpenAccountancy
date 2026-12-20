@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { BalanceSheetReport } from "../common/balanceSheet";
-import type { FlowStatementKind, FlowStatementReport } from "../common/flowStatements";
+import type {
+  FlowStatementInterestAccountId, FlowStatementInterestAccountMappings, FlowStatementKind, FlowStatementReport
+} from "../common/flowStatements";
 import type {
   BackupBooksetPayload,
   BookkeepingPayload,
@@ -89,7 +91,11 @@ const api: OpenAccountancyApi = {
   saveBalanceSheet: (report: BalanceSheetReport, final: boolean, reopen = false) => ipcRenderer.sendSync("balance-sheet:save", report, final, reopen),
   reopenBalanceSheet: (report: BalanceSheetReport) => ipcRenderer.invoke("balance-sheet:reopen", report),
   getFlowStatement: (kind: FlowStatementKind, period: PeriodRange) => ipcRenderer.invoke("flow-statement:get", kind, period),
-  createFlowStatement: (kind: FlowStatementKind, period: PeriodRange) => ipcRenderer.invoke("flow-statement:create", kind, period),
+  getFlowStatementInterestAccountMappings: () => ipcRenderer.invoke("flow-statement:interest-mappings:get"),
+  saveFlowStatementInterestAccountMapping: (itemId: FlowStatementInterestAccountId, accountCode: string) =>
+    ipcRenderer.invoke("flow-statement:interest-mappings:save", itemId, accountCode),
+  createFlowStatement: (kind: FlowStatementKind, period: PeriodRange, interestMappings?: FlowStatementInterestAccountMappings,
+    previousRange?: PeriodRange) => ipcRenderer.invoke("flow-statement:create", kind, period, interestMappings, previousRange),
   saveFlowStatement: (report: FlowStatementReport, final: boolean, reopen = false) => ipcRenderer.sendSync("flow-statement:save", report, final, reopen),
   reopenFlowStatement: (report: FlowStatementReport) => ipcRenderer.invoke("flow-statement:reopen", report),
   exportFlowStatement: (report: FlowStatementReport, period: PeriodRange, format: "pdf" | "xlsx") =>

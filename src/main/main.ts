@@ -14,9 +14,14 @@ import { exportVouchers } from "./voucherExport";
 import { createBalanceSheet, getBalanceSheet, reopenBalanceSheet, saveBalanceSheet } from "./balanceSheetReports";
 import { exportBalanceSheet } from "./balanceSheetExport";
 import type { BalanceSheetReport } from "../common/balanceSheet";
-import type { FlowStatementKind, FlowStatementReport } from "../common/flowStatements";
+import type {
+  FlowStatementInterestAccountId, FlowStatementInterestAccountMappings, FlowStatementKind, FlowStatementReport
+} from "../common/flowStatements";
 import { formatPeriodRange } from "../common/accountingPeriod";
-import { getFlowStatement, createFlowStatement, saveFlowStatement, reopenFlowStatement } from "./flowStatementReports";
+import {
+  getFlowStatement, getFlowStatementInterestAccountMappings, createFlowStatement, saveFlowStatement,
+  saveFlowStatementInterestAccountMapping, reopenFlowStatement
+} from "./flowStatementReports";
 import { exportFlowStatement } from "./flowStatementExport";
 import { deleteReport, finalizeReport, queryReports, renameReport } from "./reportQuery";
 import { exportReports } from "./reportExport";
@@ -1012,12 +1017,26 @@ function registerIpcHandlers(): void {
     if (!result) throw new Error("请先打开账套。");
     return result.report;
   });
-  ipcMain.handle("flow-statement:create", (_event, kind: FlowStatementKind, period: PeriodRange) => {
+  ipcMain.handle("flow-statement:interest-mappings:get", () => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    const result = withActiveBookset((db) => getFlowStatementInterestAccountMappings(db));
+    if (!result) throw new Error("请先打开账套。");
+    return result;
+  });
+  ipcMain.handle("flow-statement:interest-mappings:save", (_event, itemId: FlowStatementInterestAccountId, accountCode: string) => {
+    const auth = ensureAuthenticated();
+    if (!auth.ok) throw new Error(auth.message);
+    const result = withActiveBookset((db) => saveFlowStatementInterestAccountMapping(db, itemId, accountCode));
+    if (result === null) throw new Error("请先打开账套。");
+  });
+  ipcMain.handle("flow-statement:create", (_event, kind: FlowStatementKind, period: PeriodRange,
+    interestMappings: FlowStatementInterestAccountMappings, previousRange?: PeriodRange) => {
     const auth = ensureAuthenticated();
     if (!auth.ok) throw new Error(auth.message);
     if (!openedBookset) throw new Error("请先打开账套。");
     const id = openedBookset.id;
-    const result = withActiveBookset((db) => createFlowStatement(db, id, kind, period));
+    const result = withActiveBookset((db) => createFlowStatement(db, id, kind, period, interestMappings, previousRange));
     if (!result) throw new Error("请先打开账套。");
     return result;
   });

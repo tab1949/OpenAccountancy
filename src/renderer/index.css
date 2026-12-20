@@ -210,6 +210,7 @@ a:hover {
 .flow-statement-table td { white-space: normal; }
 .flow-statement-table input { box-sizing: border-box; width: 100%; min-width: 0; text-align: right; }
 .flow-statement-table .balance-sheet-manual { background: #fff3bb; }
+.flow-statement-table .flow-statement-section > td { background: #e8e8e8; }
 
 .balance-sheet-table .statement-calculated,
 .flow-statement-table .statement-calculated,

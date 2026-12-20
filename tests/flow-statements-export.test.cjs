@@ -35,24 +35,28 @@ test("income and cashflow drafts and final statements export current content", a
       }
       const report = { kind, standard, range: { from: { year: 2026, periodNo: 1 }, to: { year: 2026, periodNo: 1 } },
         year: 2026, periodNo: 1, status,
-        data: { number: "<自定义>", first: values, second: values } };
+        data: { number: "<自定义>", ...(kind === "income" ? { cumulative: values } : {}), first: values, second: values } };
       destination = path.join(directory, `${kind}-${standard}-${status}.xlsx`);
       await exportFlowStatement(report, "<公司>", "CNY", "2026年01期", "2026-01-31", "xlsx");
       const workbook = new ExcelJS.Workbook(); await workbook.xlsx.readFile(destination);
       const sheet = workbook.getWorksheet(template.title);
-      assert.deepEqual(["A3", "B3", "C3", "D3"].map((cell) => sheet.getCell(cell).value), ["行次", "项目", ...template.columns]);
+      assert.deepEqual(Array.from({ length: template.columns.length + 2 }, (_, index) =>
+        sheet.getCell(3, index + 1).value), ["行次", "项目", ...template.columns]);
       assert.match(sheet.getCell("A2").value, /<自定义>/);
       assert.match(sheet.getCell("A2").value, /期间：2026年01期.*日期：2026-01-31/);
       const changedId = kind === "income" ? "taxes" : "otherOperatingIn";
       const changedRow = template.items.findIndex((item) => item.id === changedId) + 4;
-      assert.equal(sheet.getCell(changedRow, 3).value, 8.76);
+      assert.equal(sheet.getCell(changedRow, kind === "income" ? 4 : 3).value, 8.76);
       if (kind === "income") {
         assert.equal(sheet.getCell("B4").alignment.indent, undefined);
-        assert.equal(sheet.getCell("B5").alignment.indent, 1);
+        assert.equal(sheet.getCell("B5").alignment.indent, 2);
         assert.equal(sheet.getCell("A4").value, "");
         assert.equal(sheet.getCell("C4").value, 1.25);
+        assert.equal(sheet.getCell("D4").value, 1.25);
+        assert.equal(sheet.getCell("E4").value, 1.25);
         assert.equal(sheet.getCell("A5").value, 1);
-        assert.equal(sheet.getCell("C5").value, "");
+        assert.equal(sheet.getCell("D5").value, "");
+        assert.equal(sheet.getCell("A4").fill.fgColor.argb, "FFE8E8E8");
       } else {
         assert.equal(sheet.getCell("B4").alignment.indent, 1);
         assert.equal(sheet.getCell("B5").alignment.indent, 2);
@@ -60,11 +64,11 @@ test("income and cashflow drafts and final statements export current content", a
       }
       if (kind === "income" && standard === "ASBE_2006") {
         const index = template.items.findIndex((item) => item.id === "basicEps") + 4;
-        assert.equal(sheet.getCell(`C${index}`).value, 0.1234);
-        assert.equal(sheet.getCell(`C${index}`).numFmt, "0.0000");
+        assert.equal(sheet.getCell(`D${index}`).value, 0.1234);
+        assert.equal(sheet.getCell(`D${index}`).numFmt, "0.0000");
         const twoDecimalIndex = template.items.findIndex((item) => item.id === "dilutedEps") + 4;
-        assert.equal(sheet.getCell(`C${twoDecimalIndex}`).value, 1.2);
-        assert.equal(sheet.getCell(`C${twoDecimalIndex}`).numFmt, "0.00");
+        assert.equal(sheet.getCell(`D${twoDecimalIndex}`).value, 1.2);
+        assert.equal(sheet.getCell(`D${twoDecimalIndex}`).numFmt, "0.00");
       }
       destination = path.join(directory, `${kind}-${standard}-${status}.pdf`);
       await exportFlowStatement(report, "<公司>", "CNY", "2026年01期", "2026-01-31", "pdf");
@@ -73,12 +77,12 @@ test("income and cashflow drafts and final statements export current content", a
       assert.ok(html.includes(`&lt;自定义&gt;`));
       assert.ok(html.includes(`<th>${template.columns[0]}</th>`));
       assert.ok(html.includes("<td>8.76</td>"));
-      assert.match(html, /td:nth-child\(1\),td:nth-child\(3\),td:nth-child\(4\)\{text-align:right\}/);
+      assert.match(html, /td:nth-child\(1\),td:nth-child\(n\+3\)\{text-align:right\}/);
       if (kind === "income") {
-        assert.ok(html.includes("<tr><td></td><td>一、营业收入</td><td>1.25</td><td>1.25</td></tr>"));
-        assert.ok(html.includes('<tr><td>1</td><td style="padding-left:19px">减：营业成本</td>'));
+        assert.ok(html.includes('<tr class="flow-statement-section"><td></td><td>一、营业收入</td><td>1.25</td><td>1.25</td><td>1.25</td></tr>'));
+        assert.ok(html.includes('<tr><td>1</td><td style="padding-left:35px">减：营业成本</td>'));
         const levels = require("../dist/electron/common/flowStatements.js").incomeStatementIndentLevels(template.items);
-        const pdfRows = [...html.match(/<tbody>(.*?)<\/tbody>/s)[1].matchAll(/<tr>(.*?)<\/tr>/gs)];
+        const pdfRows = [...html.match(/<tbody>(.*?)<\/tbody>/s)[1].matchAll(/<tr[^>]*>(.*?)<\/tr>/gs)];
         for (const [index, level] of levels.entries()) {
           assert.equal(sheet.getCell(index + 4, 2).alignment.indent, level || undefined);
           const cells = [...pdfRows[index][1].matchAll(/<td([^>]*)>/g)];

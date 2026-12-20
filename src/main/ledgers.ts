@@ -172,8 +172,8 @@ function queryLedgerInternal(db: Database.Database, query: LedgerQuery, detailRo
   return { kind: query.kind, account, rows: ledgerRows, balances: [] };
 }
 
-export function queryLedger(db: Database.Database, query: LedgerQuery): LedgerResult {
-  return queryLedgerInternal(db, query);
+export function queryLedger(db: Database.Database, query: LedgerQuery, detailRoots?: ReadonlySet<string>): LedgerResult {
+  return queryLedgerInternal(db, query, detailRoots);
 }
 
 export function queryBalanceSheetLedger(db: Database.Database, period: PeriodKey): LedgerResult {
